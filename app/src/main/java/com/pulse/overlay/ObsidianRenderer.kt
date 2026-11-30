@@ -134,7 +134,7 @@ class ObsidianRenderer(private val density: Float) {
         shader.setFloatUniform("px", max(1.5f, 1.5f * density))
         shader.setFloatUniform("nscale", BLUR_DP * density * 0.9f)
         shader.setFloatUniform("mode", if (mono) 2f else if (palette != null) 1f else 0f)
-        val p = palette ?: DEFAULT_PAL
+        val p = (palette ?: DEFAULT_PAL).sortedBy { lum(it) }
         shader.setColorUniform("c0", p[0])
         shader.setColorUniform("c1", p[1 % p.size])
         shader.setColorUniform("c2", p[2 % p.size])
@@ -148,6 +148,8 @@ class ObsidianRenderer(private val density: Float) {
         )
         canvas.drawRenderNode(node)
     }
+
+    private fun lum(c: Int) = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
 
     private fun spawn(w: Float, surface: Float, maxH: Float, bands: FloatArray, g: Float, big: Boolean) {
         val i = alive.indexOfFirst { !it }
@@ -256,12 +258,20 @@ class ObsidianRenderer(private val density: Float) {
                 float h = hash(floor(xy / 5.0));
                 float star = step(0.994, h) * (0.55 + 0.45 * sin(time * 3.0 + h * 60.0));
                 float neb = noise(xy * 0.004 + float2(time * 0.03, 0.0)) * noise(xy * 0.009 - float2(0.0, time * 0.02));
-                float3 nebCol = mode > 0.5 && mode < 1.5 ? float3(c3.rgb) : float3(0.15, 0.45, 1.0);
-                float3 voidCol = (float3(star) + nebCol * neb * (0.35 + 0.6 * beat)) * depth;
+                bool album = mode > 0.5 && mode < 1.5;
+                // Album mode: nebula swirls between two art colours, stars take the brightest accent.
+                float swirl = noise(xy * 0.006 + float2(0.0, time * 0.05));
+                float3 nebCol = album ? mix(float3(c1.rgb), float3(c2.rgb), swirl) : float3(0.15, 0.45, 1.0);
+                float3 starCol = album ? mix(float3(1.0), float3(c3.rgb), 0.5) : float3(1.0);
+                float3 voidCol = (starCol * star + nebCol * neb * (0.35 + 0.6 * beat)) * depth;
+
+                // Body: near-black, tinted toward the art's darkest colour; reflections carry a hint of its accent.
+                float3 body = album ? float3(c0.rgb) * 0.10 + 0.006 : float3(0.012);
+                float3 shine = album ? mix(float3(1.0), float3(c3.rgb), 0.25) : float3(1.0);
 
                 // Hot seam just inside the boundary, continuous with the outer rim.
                 float seam = 1.0 - smoothstep(T, T + 0.06, f);
-                float3 col = float3(0.012) + voidCol + edgeColor(0.0) * seam * 0.55 + float3(env + spec);
+                float3 col = body + voidCol + edgeColor(0.0) * seam * 0.55 + shine * (env + spec);
                 return half4(half3(col), 1.0);
             }
         """.trimIndent()
