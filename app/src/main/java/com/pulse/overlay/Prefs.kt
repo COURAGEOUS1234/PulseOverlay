@@ -17,7 +17,10 @@ enum class VizStyle(val label: String) {
     MATTER("Morphing matter"),
     OBSIDIAN("Liquid obsidian (Android 13+)"),
     SALT("Salt on a speaker"),
+    TERRAIN("Spectral terrain"),
 }
+
+enum class EdgeTrigger(val label: String) { KICK("Kick"), SNARE("Snare"), HATS("Hi-hats"), ALL("All drums"), LEVEL("Loudness") }
 
 enum class ColorMode(val label: String) {
     RAINBOW("Shifting rainbow"),
@@ -107,6 +110,38 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("hidden_apps", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("hidden_apps", v).apply()
 
+    // ---- Motion / bars / edge / terrain
+    var springiness: Float          // 0 = no spring (direct), 1 = full bounce
+        get() = sp.getFloat("spring", 1f)
+        set(v) = sp.edit().putFloat("spring", v).apply()
+    var barCount: Int
+        get() = sp.getInt("bar_count", 64).coerceIn(10, 5000)
+        set(v) = sp.edit().putInt("bar_count", v.coerceIn(10, 5000)).apply()
+    var barThickness: Float         // fraction of each bar's slot
+        get() = sp.getFloat("bar_thick", 0.72f).coerceIn(0.05f, 1f)
+        set(v) = sp.edit().putFloat("bar_thick", v.coerceIn(0.05f, 1f)).apply()
+    var edgeWidthDp: Float
+        get() = sp.getFloat("edge_w", 6f)
+        set(v) = sp.edit().putFloat("edge_w", v).apply()
+    var edgeSoftDp: Float
+        get() = sp.getFloat("edge_soft", 14f)
+        set(v) = sp.edit().putFloat("edge_soft", v).apply()
+    var edgeBase: Float             // always-on glow while music plays
+        get() = sp.getFloat("edge_base", 0.15f)
+        set(v) = sp.edit().putFloat("edge_base", v).apply()
+    var edgeSpin: Float             // colour rotation speed around the border
+        get() = sp.getFloat("edge_spin", 0f)
+        set(v) = sp.edit().putFloat("edge_spin", v).apply()
+    var edgeTrigger: EdgeTrigger
+        get() = sp.getString("edge_trig", null)?.let { runCatching { EdgeTrigger.valueOf(it) }.getOrNull() } ?: EdgeTrigger.KICK
+        set(v) = sp.edit().putString("edge_trig", v.name).apply()
+    var terrainDetail: Float
+        get() = sp.getFloat("terrain_detail", 1f)
+        set(v) = sp.edit().putFloat("terrain_detail", v).apply()
+    var terrainHud: Boolean
+        get() = sp.getBoolean("terrain_hud", true)
+        set(v) = sp.edit().putBoolean("terrain_hud", v).apply()
+
     var diagnostics: Boolean
         get() = sp.getBoolean("diag", false)
         set(v) = sp.edit().putBoolean("diag", v).apply()
@@ -122,7 +157,7 @@ class Prefs(context: Context) {
         sp.unregisterOnSharedPreferenceChangeListener(l)
 
     companion object {
-        const val MIN_OPACITY = 0.15f
+        const val MIN_OPACITY = 0f
         const val MAX_OPACITY = 0.8f
         private const val K_MODE = "mode"
         private const val K_STYLE = "style"

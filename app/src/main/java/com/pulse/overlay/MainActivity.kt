@@ -43,6 +43,9 @@ class MainActivity : Activity() {
     private val styleChips = mutableListOf<TextView>()
     private lateinit var obsidianCard: View
     private lateinit var saltCard: View
+    private lateinit var barsCard: View
+    private lateinit var terrainCard: View
+    private lateinit var barCountLabel: TextView
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyPreview() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +153,16 @@ class MainActivity : Activity() {
         preview.albumPalette = if (prefs.colorMode == ColorMode.ALBUM_ART) DEMO_PALETTE else null
         preview.response = prefs.response
         preview.stereo = prefs.stereo
+        preview.springiness = prefs.springiness
+        preview.barCount = prefs.barCount
+        preview.barThickness = prefs.barThickness
+        preview.edgeWidthDp = prefs.edgeWidthDp
+        preview.edgeSoftDp = prefs.edgeSoftDp
+        preview.edgeBase = prefs.edgeBase
+        preview.edgeSpin = prefs.edgeSpin
+        preview.edgeTrigger = prefs.edgeTrigger
+        preview.terrain.detail = prefs.terrainDetail
+        preview.terrain.hud = prefs.terrainHud
         preview.glow = prefs.glow
         preview.edgeGlow = prefs.edgeGlow
         preview.sparkles = prefs.sparkles
@@ -170,6 +183,9 @@ class MainActivity : Activity() {
         styleChips.forEachIndexed { i, chip -> styleChip(chip, VizStyle.entries[i] == prefs.style) }
         obsidianCard.visibility = if (prefs.style == VizStyle.OBSIDIAN) View.VISIBLE else View.GONE
         saltCard.visibility = if (prefs.style == VizStyle.SALT) View.VISIBLE else View.GONE
+        barsCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.RING)) View.VISIBLE else View.GONE
+        terrainCard.visibility = if (prefs.style == VizStyle.TERRAIN) View.VISIBLE else View.GONE
+        barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
 
     // ---- UI ----
@@ -199,7 +215,7 @@ class MainActivity : Activity() {
         root.addView(titleRow)
 
         // Live preview
-        previewProcessor = SpectrumProcessor(bandCount = 64)
+        previewProcessor = SpectrumProcessor(bandCount = 128)
         preview = OverlayView(this, previewProcessor).apply { this.preview = true }
         demo = DemoSignal(previewProcessor)
         val previewBox = FrameLayout(this).apply {
@@ -250,12 +266,10 @@ class MainActivity : Activity() {
 
         // Look
         root.addView(card("Look") {
+            addView(label("Visibility (0 = invisible)"))
+            addView(slider(Prefs.MIN_OPACITY, Prefs.MAX_OPACITY, prefs.opacity) { prefs.opacity = it })
             addView(label("Ambient glow"))
             addView(slider(0f, 1.2f, prefs.glow) { prefs.glow = it })
-            addView(label("Screen-edge lighting on the beat"))
-            addView(slider(0f, 1f, prefs.edgeGlow) { prefs.edgeGlow = it })
-            addView(label("Opacity"))
-            addView(slider(Prefs.MIN_OPACITY, Prefs.MAX_OPACITY, prefs.opacity) { prefs.opacity = it })
             addView(label("Size"))
             addView(slider(0.1f, 0.7f, prefs.size) { prefs.size = it })
             addView(check("Stereo layout (bass centre, left/right channels to each side)", prefs.stereo) { prefs.stereo = it })
@@ -263,8 +277,26 @@ class MainActivity : Activity() {
             addView(check("Soft bottom edge", prefs.bottomFade) { prefs.bottomFade = it })
         })
 
+        // Edge lighting
+        root.addView(card("Edge lighting") {
+            addView(label("Intensity (0 = off)"))
+            addView(slider(0f, 1f, prefs.edgeGlow) { prefs.edgeGlow = it })
+            addView(label("Thickness"))
+            addView(slider(1f, 24f, prefs.edgeWidthDp) { prefs.edgeWidthDp = it })
+            addView(label("Softness"))
+            addView(slider(0f, 40f, prefs.edgeSoftDp) { prefs.edgeSoftDp = it })
+            addView(label("Always-on glow while music plays"))
+            addView(slider(0f, 1f, prefs.edgeBase) { prefs.edgeBase = it })
+            addView(label("Colour spin around the border"))
+            addView(slider(0f, 1f, prefs.edgeSpin) { prefs.edgeSpin = it })
+            addView(label("Pulses on"))
+            addView(radioGroup(EdgeTrigger.entries.map { it.label }, prefs.edgeTrigger.ordinal) { prefs.edgeTrigger = EdgeTrigger.entries[it] })
+        })
+
         // Motion
         root.addView(card("Motion") {
+            addView(label("Spring bounce: none ← → full"))
+            addView(slider(0f, 1f, prefs.springiness) { prefs.springiness = it })
             addView(label("Response: smooth ← → tight to the beat"))
             addView(slider(0f, 1f, prefs.response) { prefs.response = it })
             addView(label("Frequency balance: natural ← → even"))
@@ -296,6 +328,20 @@ class MainActivity : Activity() {
             addView(slider(0.3f, 3f, prefs.sensitivity) { prefs.sensitivity = it })
         }
         root.addView(saltCard)
+        barsCard = card("Bars") {
+            barCountLabel = label("Number of bars: ${prefs.barCount}")
+            addView(barCountLabel)
+            addView(logSlider(10f, 5000f, prefs.barCount.toFloat()) { prefs.barCount = it.toInt() })
+            addView(label("Bar thickness (share of each slot)"))
+            addView(slider(0.05f, 1f, prefs.barThickness) { prefs.barThickness = it })
+        }
+        root.addView(barsCard)
+        terrainCard = card("Spectral terrain") {
+            addView(label("Detail (points)"))
+            addView(slider(0.5f, 1.8f, prefs.terrainDetail) { prefs.terrainDetail = it })
+            addView(check("HUD readouts (level, peak Hz, BPM, charts)", prefs.terrainHud) { prefs.terrainHud = it })
+        }
+        root.addView(terrainCard)
 
         // Behaviour & permissions
         root.addView(card("Behaviour") {
@@ -448,6 +494,23 @@ class MainActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) onChange(min + (max - min) * p / 100f)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+
+    /** Logarithmic slider: even feel from 10 to 5000. */
+    private fun logSlider(min: Float, max: Float, value: Float, onChange: (Float) -> Unit) =
+        SeekBar(this).apply {
+            this.max = 1000
+            val lmin = kotlin.math.ln(min); val lmax = kotlin.math.ln(max)
+            progress = (((kotlin.math.ln(value.coerceIn(min, max)) - lmin) / (lmax - lmin)) * 1000).toInt()
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            thumbTintList = ColorStateList.valueOf(ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) onChange(kotlin.math.exp(lmin + (lmax - lmin) * p / 1000f))
                 }
                 override fun onStartTrackingTouch(sb: SeekBar) {}
                 override fun onStopTrackingTouch(sb: SeekBar) {}

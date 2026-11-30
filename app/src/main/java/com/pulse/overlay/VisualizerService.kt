@@ -29,7 +29,7 @@ class VisualizerService : Service() {
 
     private lateinit var prefs: Prefs
     private lateinit var windowManager: WindowManager
-    private val processor = SpectrumProcessor(bandCount = 64)
+    private val processor = SpectrumProcessor(bandCount = 128)
     private var overlay: OverlayView? = null
     private var params: WindowManager.LayoutParams? = null
     private var source: AudioSource? = null
@@ -186,6 +186,16 @@ class VisualizerService : Service() {
         view.monochrome = prefs.colorMode == ColorMode.WHITE
         view.diagnostics = prefs.diagnostics
         view.stereo = prefs.stereo
+        view.springiness = prefs.springiness
+        view.barCount = prefs.barCount
+        view.barThickness = prefs.barThickness
+        view.edgeWidthDp = prefs.edgeWidthDp
+        view.edgeSoftDp = prefs.edgeSoftDp
+        view.edgeBase = prefs.edgeBase
+        view.edgeSpin = prefs.edgeSpin
+        view.edgeTrigger = prefs.edgeTrigger
+        view.terrain.detail = prefs.terrainDetail
+        view.terrain.hud = prefs.terrainHud
         view.glow = prefs.glow
         view.edgeGlow = prefs.edgeGlow
         view.sparkles = prefs.sparkles

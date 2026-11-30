@@ -85,6 +85,9 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     private val snareOn = Onset(jump = 0.14f, min = 0.35f, gapNs = 120_000_000L, avgSec = 0.35f, decaySec = 0.14f)
     private val hatOn = Onset(jump = 0.10f, min = 0.25f, gapNs = 60_000_000L, avgSec = 0.25f, decaySec = 0.09f)
 
+    /** Geometric centre frequency of band [i] (for the HUD's peak readout). */
+    fun bandCenterHz(i: Int): Float = sqrt(edges[i.coerceIn(0, bandCount - 1)] * edges[i.coerceIn(0, bandCount - 1) + 1])
+
     private fun region(lo: Float, hi: Float): IntRange {
         val a = (0 until bandCount).firstOrNull { edges[it + 1] > lo } ?: 0
         val b = (0 until bandCount).lastOrNull { edges[it] < hi } ?: (bandCount - 1)

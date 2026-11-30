@@ -69,6 +69,19 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     var bottomFade = true        // soften the bottom edge
     @Volatile var hiddenByApp = false // per-app rule says hide over the current app
     var preview = false          // settings-screen preview: driven by a demo signal, ignore player state
+    var springiness = 1f         // 0 = follow the audio directly, 1 = full spring bounce
+    var barCount = 64            // bars across the screen (resampled from the analysis bands)
+    var barThickness = 0.72f     // fraction of each bar's slot
+    var edgeWidthDp = 6f
+    var edgeSoftDp = 14f
+    var edgeBase = 0.15f
+    var edgeSpin = 0f
+    var edgeTrigger = EdgeTrigger.KICK
+    val terrain = TerrainRenderer(resources.displayMetrics.density)
+    private val readouts = TerrainReadouts()
+    private val beatTimes = ArrayDeque<Long>()
+    private var lastBeatForBpm = 0f
+    private var springPos = FloatArray(0)
 
     // springs: one position + velocity per band
     private var vel = FloatArray(0)
@@ -132,6 +145,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1e9f).coerceIn(0f, 0.1f)
         lastNanos = now
+        lastDt = dt
 
         // Render-side easing so the 20 Hz Visualizer source still animates smoothly at 60/120 Hz.
         var target = if (stereo) stereoLayout(processor.bandsL, processor.bandsR) else processor.bands
@@ -177,7 +191,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         } else if (history.isNotEmpty()) {
             history.clear()
         }
-        if (shown.size != target.size) { shown = FloatArray(target.size); vel = FloatArray(target.size) }
+        if (shown.size != target.size) {
+            shown = FloatArray(target.size); vel = FloatArray(target.size); springPos = FloatArray(target.size)
+        }
         // Spring per band: overshoots a touch and settles, so peaks have weight instead of
         // sliding mechanically. Response sets stiffness; damping ratio ≈ 0.6.
         val k = 140f + 900f * response
@@ -185,12 +201,14 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         var remaining = dt
         while (remaining > 0f) {
             val h = min(remaining, 1f / 240f)
-            for (i in shown.indices) {
-                vel[i] += (k * (target[i] - shown[i]) - c * vel[i]) * h
-                shown[i] = (shown[i] + vel[i] * h).coerceIn(0f, 1.15f)
+            for (i in springPos.indices) {
+                vel[i] += (k * (target[i] - springPos[i]) - c * vel[i]) * h
+                springPos[i] = (springPos[i] + vel[i] * h).coerceIn(0f, 1.15f)
             }
             remaining -= h
         }
+        // Spring amount: 0 shows the audio exactly as analysed, 1 shows the full spring motion.
+        for (i in shown.indices) shown[i] = target[i] + (springPos[i] - target[i]) * springiness
 
         // Fade in/out on play/pause and per-app hide (~0.3 s), and idle cheaply when invisible.
         val fadeTarget = if (stale || hiddenByApp) 0f else 1f
@@ -220,6 +238,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.GLASS -> drawGlass(canvas)
             VizStyle.MATTER -> drawMatter(canvas, dt)
             VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
+            VizStyle.TERRAIN -> {
+                updateReadouts()
+                terrain.draw(canvas, width, height, dt, shown, sizeFraction, ::colorAt, monochrome, readouts)
+            }
             VizStyle.SALT -> {
                 salt.step(width, height, dt, shown, max(beatNow, snareNow * 0.7f), sizeFraction)
                 salt.draw(canvas, ::colorAt, monochrome)
@@ -274,6 +296,25 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         )
         var y = 60f * density
         for (l in lines) { canvas.drawText(l, 12f * density, y, diagPaint); y += diagPaint.textSize * 1.35f }
+    }
+
+    private fun updateReadouts() {
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (beatNow > 0.9f && lastBeatForBpm <= 0.9f) {
+            beatTimes.addLast(nowMs)
+            while (beatTimes.size > 9) beatTimes.removeFirst()
+        }
+        lastBeatForBpm = beatNow
+        val gaps = beatTimes.zipWithNext { a, b -> (b - a).toFloat() }.filter { it in 250f..1500f }.sorted()
+        readouts.bpm = if (gaps.size >= 3 && nowMs - (beatTimes.lastOrNull() ?: 0L) < 4000) 60000f / gaps[gaps.size / 2] else 0f
+        readouts.inputDb = processor.diagPeakDb
+        readouts.level = levelNow
+        readouts.beat = beatNow
+        readouts.stereo = stereo
+        val mono = processor.bands
+        var best = 0
+        for (i in mono.indices) if (mono[i] > mono[best]) best = i
+        readouts.peakHz = if (mono.isNotEmpty() && mono[best] > 0.05f) processor.bandCenterHz(best) else 0f
     }
 
     // ---------------------------------------------------------------- immersion
@@ -383,20 +424,39 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val edgeRect = RectF()
     private var cornerR = -1f
+    private var appliedSoft = -1f
+    private var edgeAngle = 0f
+    private val edgeMatrix = Matrix()
+    private var lastDt = 0.016f
 
     private fun drawEdgeGlow(canvas: Canvas) {
-        val a = edgeGlow * (0.15f * min(1f, levelNow * 3f) + 0.85f * beatNow)
+        val hit = when (edgeTrigger) {
+            EdgeTrigger.KICK -> beatNow
+            EdgeTrigger.SNARE -> snareNow
+            EdgeTrigger.HATS -> hatNow
+            EdgeTrigger.ALL -> max(beatNow, max(snareNow, hatNow * 0.8f))
+            EdgeTrigger.LEVEL -> min(1f, levelNow * 1.8f)
+        }
+        val a = edgeGlow * (edgeBase * min(1f, levelNow * 3f) + (1f - edgeBase) * hit)
         if (a < 0.02f || width == 0) return
         if (cornerR < 0f) cornerR = screenCornerRadius()
-        if (edgePaint.maskFilter == null) {
-            edgePaint.maskFilter = android.graphics.BlurMaskFilter(14f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        if (edgeSoftDp != appliedSoft) {
+            appliedSoft = edgeSoftDp
+            edgePaint.maskFilter = if (edgeSoftDp > 0.5f)
+                android.graphics.BlurMaskFilter(edgeSoftDp * density, android.graphics.BlurMaskFilter.Blur.NORMAL) else null
         }
         val inset = 2f * density
         edgeRect.set(inset, inset, width - inset, height - inset)
         val stops = gradientColors(ArtPalette.SIZE + 1)
         val loop = IntArray(stops.size + 1) { if (it < stops.size) stops[it] else stops[0] }
-        edgePaint.shader = android.graphics.SweepGradient(width / 2f, height / 2f, loop, null)
-        edgePaint.strokeWidth = 6f * density
+        val sweep = android.graphics.SweepGradient(width / 2f, height / 2f, loop, null)
+        if (edgeSpin > 0f) {
+            edgeAngle = (edgeAngle + edgeSpin * 90f * lastDt * (0.3f + levelNow)) % 360f
+            edgeMatrix.setRotate(edgeAngle, width / 2f, height / 2f)
+            sweep.setLocalMatrix(edgeMatrix)
+        }
+        edgePaint.shader = sweep
+        edgePaint.strokeWidth = edgeWidthDp * density
         edgePaint.alpha = (a.coerceAtMost(1f) * 255).toInt()
         canvas.drawRoundRect(edgeRect, cornerR, cornerR, edgePaint)
     }
@@ -465,33 +525,72 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     // ---------------------------------------------------------------- classic styles
 
+    private var barVals = FloatArray(0)
+    private var barLines = FloatArray(0)
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Resamples the analysis bands to [n] evenly spaced values (linear interpolation). */
+    private fun resampled(n: Int): FloatArray {
+        if (barVals.size != n) barVals = FloatArray(n)
+        val m = shown.size
+        for (i in 0 until n) {
+            val pos = if (n == 1) 0f else i * (m - 1f) / (n - 1f)
+            val a = pos.toInt().coerceAtMost(m - 2)
+            barVals[i] = shown[a] + (shown[a + 1] - shown[a]) * (pos - a)
+        }
+        return barVals
+    }
+
+    /**
+     * Bars: [barCount] (10–5000) evenly spaced across the bottom, [barThickness] of each slot wide,
+     * drawn as one batched line call so thousands stay smooth. One accent gradient runs through
+     * the whole row; tips catch a little light when bars are wide enough to show it.
+     */
     private fun drawBars(canvas: Canvas, mirrored: Boolean) {
-        val n = shown.size
-        if (n == 0) return
+        if (shown.size < 2 || width == 0) return
+        val n = barCount.coerceIn(10, 5000)
+        val vals = resampled(n)
+        val w = width.toFloat()
         val h = height.toFloat()
         val maxH = h * sizeFraction * if (mirrored) 0.5f else 1f
-        val slot = width.toFloat() / n
-        val barW = slot * 0.72f
-        val radius = barW * 0.35f
-        // One smooth gradient through every accent colour across the whole row (≥4 album stops),
-        // so neighbouring bars blend instead of stepping between flat colours.
-        fill.shader = LinearGradient(0f, 0f, width.toFloat(), 0f,
-            gradientColors(max(7, ArtPalette.SIZE + 1)), null, Shader.TileMode.CLAMP)
+        val slot = w / n
+        val bw = max(0.6f, slot * barThickness)
+        val round = bw >= 6f * density
+        val need = n * (if (mirrored) 8 else 4)
+        if (barLines.size < need) barLines = FloatArray(need)
+        var k = 0
+        val capInset = if (round) bw / 2f else 0f
         for (i in 0 until n) {
-            val bh = shown[i] * maxH
-            if (bh < density) continue
-            val left = i * slot + (slot - barW) / 2f
-            canvas.drawRoundRect(left, h - bh, left + barW, h + radius, radius, radius, fill)
-            if (mirrored) canvas.drawRoundRect(left, -radius, left + barW, bh, radius, radius, fill)
+            val bh = vals[i] * maxH
+            if (bh < 0.75f * density) continue
+            val x = (i + 0.5f) * slot
+            barLines[k] = x; barLines[k + 1] = h + capInset; barLines[k + 2] = x; barLines[k + 3] = h - bh + capInset
+            k += 4
+            if (mirrored) {
+                barLines[k] = x; barLines[k + 1] = -capInset; barLines[k + 2] = x; barLines[k + 3] = bh - capInset
+                k += 4
+            }
         }
-        fill.shader = null
-        // Lit tips: a soft lighter cap on each bar, like light catching the top edge.
-        fill.color = Color.argb((70 + 90 * snareNow).toInt(), 255, 255, 255)
-        for (i in 0 until n) {
-            val bh = shown[i] * maxH
-            if (bh < 4f * density) continue
-            val left = i * slot + (slot - barW) / 2f
-            canvas.drawRoundRect(left, h - bh, left + barW, h - bh + min(bh, 3f * density), radius, radius, fill)
+        if (k == 0) return
+        barPaint.strokeWidth = bw
+        barPaint.strokeCap = if (round) Paint.Cap.ROUND else Paint.Cap.BUTT
+        barPaint.shader = LinearGradient(0f, 0f, w, 0f, gradientColors(max(7, ArtPalette.SIZE + 1)), null, Shader.TileMode.CLAMP)
+        barPaint.alpha = 255
+        canvas.drawLines(barLines, 0, k, barPaint)
+        barPaint.shader = null
+        // Lit tips (only visible on bars at least a few px wide).
+        if (bw >= 3f * density && !mirrored) {
+            var t = 0
+            val tip = min(3f * density, bw)
+            for (i in 0 until n) {
+                val bh = vals[i] * maxH
+                if (bh < 4f * density) continue
+                val x = (i + 0.5f) * slot
+                barLines[t] = x; barLines[t + 1] = h - bh + capInset + tip; barLines[t + 2] = x; barLines[t + 3] = h - bh + capInset
+                t += 4
+            }
+            barPaint.color = Color.argb((70 + 90 * snareNow).toInt(), 255, 255, 255)
+            canvas.drawLines(barLines, 0, t, barPaint)
         }
     }
 
@@ -519,8 +618,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     }
 
     private fun drawRing(canvas: Canvas) {
-        val n = shown.size
-        if (n == 0) return
+        if (shown.size < 2) return
+        val n = (barCount / 2).coerceIn(8, 360) // each value is drawn mirrored on both sides
+        val vals = resampled(n)
         val cx = width / 2f
         val cy = height / 2f
         val minDim = min(width, height).toFloat()
@@ -528,7 +628,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val maxLen = minDim * sizeFraction * 0.7f
         stroke.strokeWidth = max(2f * density, (PI * baseR / n).toFloat() * 0.7f)
         for (i in 0 until n) {
-            val len = shown[i] * maxLen
+            val len = vals[i] * maxLen
             if (len < density) continue
             stroke.color = color(i, n)
             val t = PI * (i + 0.5) / n
@@ -781,7 +881,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     companion object {
         private const val STALE_NANOS = 120_000_000L
-        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER)
+        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN)
         private val SPARKLE_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.GLASS)
         private const val PAUSE_GRACE_NANOS = 80_000_000L
         private const val GLASS_BARS = 20
