@@ -49,8 +49,11 @@ class ObsidianRenderer(private val density: Float) {
     private val shader = RuntimeShader(AGSL)
     private val node = RenderNode("obsidian")
     private val blob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    // Droplets are drawn black (opaque): alpha = liquid shape, red channel = "pool" vs "droplet",
+    // so the shader can give the main mass the full rim and droplets a thin one.
+    private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val tail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Color.BLACK
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -114,10 +117,14 @@ class ObsidianRenderer(private val density: Float) {
             if (dvy[i] > 0f && dy[i] > surface - dr[i] * 0.2f) alive[i] = false
         }
 
-        // ---- density field (white = liquid)
-        node.setPosition(0, top.toInt(), w, h)
+        // ---- density field (white = pool, black = droplets; alpha = liquid)
+        // The node extends past the screen on the sides and bottom so the blur never sees an
+        // artificial edge there (which would draw a rim along the screen border).
+        val m = (BLUR_DP * density * 3f).toInt()
+        node.setPosition(-m, top.toInt(), w + m, h + m)
         val rc = node.beginRecording()
-        rc.drawRect(-20f, surface, wf + 20f, bottom + 40f * density, blob)
+        rc.translate(m.toFloat(), 0f)
+        rc.drawRect(-m - 10f, surface, wf + m + 10f, bottom + m + 10f, blob)
         val slot = wf / POOL_BLOBS
         scroll = (scroll + dt * (level * 150f + beat * 80f) * density) % (wf + 2 * slot)
         for (i in 0 until POOL_BLOBS + 2) {
@@ -137,7 +144,7 @@ class ObsidianRenderer(private val density: Float) {
                 tail.strokeWidth = r * 1.1f
                 rc.drawLine(dx[i], dy[i], dx[i] - dvx[i] / sp * len, dy[i] - dvy[i] / sp * len, tail)
             }
-            rc.drawCircle(dx[i], dy[i], r, blob)
+            rc.drawCircle(dx[i], dy[i], r, drop)
         }
         node.endRecording()
 
@@ -150,7 +157,7 @@ class ObsidianRenderer(private val density: Float) {
         shader.setFloatUniform("mode", if (mono) 2f else if (palette != null) 1f else 0f)
         shader.setFloatUniform("sat", set.saturation)
         shader.setFloatUniform("gloss", set.gloss)
-        shader.setFloatUniform("rimW", set.rimWidth)
+        shader.setFloatUniform("rimW", 22f * density * set.rimWidth) // px
         shader.setFloatUniform("nebAmt", set.nebula)
         shader.setFloatUniform("shadowOff", 5f * density)
         val p = (palette ?: DEFAULT_PAL).sortedBy { lum(it) }
@@ -180,7 +187,8 @@ class ObsidianRenderer(private val density: Float) {
         if (be < 0.15f) return // nothing loud enough here to throw liquid
         val apex = maxH * be * (0.6f + 0.4f * rand()) * if (big) 1f else 0.45f
         val up = sqrt(2f * g * apex)
-        dr[i] = (if (big) 6f + 9f * rand() else 4.5f + 2.5f * rand()) * density * (0.7f + 0.5f * be)
+        // Never below ~0.8 × blur radius, or the drop would vanish under the threshold.
+        dr[i] = (if (big) 7.5f + 9f * rand() else 7f + 2f * rand()) * density * (0.85f + 0.4f * be)
         dx[i] = bx
         dy[i] = surface + dr[i] * 0.6f
         dvx[i] = (rand() * 2f - 1f) * up * 0.22f
@@ -230,7 +238,12 @@ class ObsidianRenderer(private val density: Float) {
                 s = clamp(s, 0.0, 1.0);
                 float3 c;
                 if (mode < 0.5) {
-                    c = hue(s * 0.66) * mix(0.55, 1.0, smoothstep(0.0, 0.2, s));
+                    // Reference order: deep red → red → orange → yellow → thin cyan → blue.
+                    c = mix(float3(0.35, 0.0, 0.0), float3(0.95, 0.08, 0.02), smoothstep(0.0, 0.15, s));
+                    c = mix(c, float3(1.0, 0.42, 0.0), smoothstep(0.12, 0.38, s));
+                    c = mix(c, float3(1.0, 0.86, 0.12), smoothstep(0.36, 0.58, s));
+                    c = mix(c, float3(0.15, 0.8, 1.0), smoothstep(0.6, 0.76, s));
+                    c = mix(c, float3(0.12, 0.32, 0.98), smoothstep(0.78, 0.95, s));
                 } else if (mode < 1.5) {
                     float p = s * 3.0;
                     if (p < 1.0) c = mix(float3(c0.rgb), float3(c1.rgb), p);
@@ -278,8 +291,7 @@ class ObsidianRenderer(private val density: Float) {
                 float f = F(xy);
                 float2 so = float2(0.45, 1.0) * shadowOff;
                 float fs = F(xy - so);
-                float band = 0.2 * rimW;
-                if (f < T - band * 2.0 && fs < T - 0.3) return half4(0.0);
+                if (f < 0.015 && fs < T - 0.3) return half4(0.0);
 
                 float s = tap;
                 float tl = F(xy + float2(-s, -s)); float tc = F(xy + float2(0.0, -s)); float tr = F(xy + float2(s, -s));
@@ -291,15 +303,22 @@ class ObsidianRenderer(private val density: Float) {
                 float2 outward = glen > 0.000001 ? -float2(gx, gy) / glen : float2(0.0, -1.0);
                 float facing = clamp(dot(outward, normalize(float2(-0.4, -0.92))) * 0.5 + 0.5, 0.0, 1.0);
 
-                float aa = max(glen * 0.8, 0.002);
-                float edge = smoothstep(T - aa, T + aa, f);
+                // Signed distance to the surface in pixels (+ outside), from the field gradient.
+                float sd = (T - f) / max(glen, 0.0001);
+                float edge = smoothstep(0.75, -0.75, sd);            // ~1 px anti-aliased edge
 
-                float d = clamp((T - f) / band, 0.0, 1.0);
-                float sRim = d * mix(1.2, 0.55, facing);
-                float rimA = pow(1.0 - d, 1.4) * 0.97;
+                // Big masses get the full rim; small droplets only a thin one, and
+                // sub-threshold specks none at all (no rim-only ghosts).
+                half4 cs = content.eval(xy);
+                float poolK = cs.a > 0.002 ? float(cs.r / cs.a) : 0.0;
+                float massK = smoothstep(0.25, 0.85, poolK);
+                float rimPx = rimW * mix(0.75, 1.35, facing) * mix(0.07, 1.0, massK);
+                float d = clamp(sd / rimPx, 0.0, 1.0);
+                float sRim = d * mix(1.15, 0.97, facing);
+                float rimA = (1.0 - smoothstep(0.9, 1.0, d)) * 0.97;
                 float3 rimC = rimColor(sRim);
-                float d2 = clamp((T - f) / (band * 2.0), 0.0, 1.0);
-                float bloomA = pow(1.0 - d2, 2.2) * 0.28;
+                float d2 = clamp(sd / (rimPx * 2.2), 0.0, 1.0);
+                float bloomA = pow(1.0 - d2, 2.0) * 0.3 * step(0.0, sd);
                 float3 bloomC = rimColor(0.75);
                 float shA = smoothstep(T - 0.3, T + 0.1, fs) * 0.32;
                 float3 outC = rimC * rimA + bloomC * bloomA * (1.0 - rimA);
@@ -330,7 +349,7 @@ class ObsidianRenderer(private val density: Float) {
                 float star = step(0.985, hs) * smoothstep(0.16, 0.0, length(fract(xy / 7.0) - off))
                            * (0.6 + 0.4 * sin(time * 2.5 + hs * 50.0));
                 float neb = fbm(xy * 0.0045 + float2(time * 0.02, -time * 0.015));
-                neb = smoothstep(0.35, 0.85, neb);
+                neb = smoothstep(0.55, 0.9, neb);
                 float3 nebC = album ? mix(float3(c1.rgb), float3(c2.rgb), fbm(xy * 0.003 + 5.0))
                                     : mix(float3(0.05, 0.15, 0.6), float3(0.2, 0.75, 1.0), neb);
                 float3 voidC = (float3(star) * shine + sat3(nebC, sat) * neb * (0.45 + 0.7 * beat)) * depth;
