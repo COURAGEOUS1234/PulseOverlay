@@ -31,6 +31,13 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     /** How fast bands fall after a peak (units/s). Higher = snappier, tighter to the audio. */
     @Volatile var decayPerSec = 3f
 
+    /**
+     * Absolute silence gate (linear magnitude, before any gain or tilt). Below it the frame is
+     * treated as silence, so the auto-gain can never amplify a paused player's residual noise
+     * or the Visualizer's 8-bit rounding into moving bars. Set per source by the service.
+     */
+    @Volatile var gate = 0.0016f // ≈ −56 dBFS
+
     /** When the last audio frame arrived. Playback capture delivers nothing while all apps are
      *  paused, so the view uses this to detect silence instead of freezing on the last frame. */
     @Volatile var lastFrameNanos = 0L
@@ -66,8 +73,12 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
 
         val maxBin = magnitudes.size - 1
         if (maxBin < 1 || binHz <= 0f) return
+        var rawMax = 0f
+        for (k in 1..maxBin) rawMax = max(rawMax, magnitudes[k])
+        val silent = rawMax < gate
         var frameMax = -120f
         for (b in 0 until bandCount) {
+            if (silent) { raw[b] = -200f; continue }
             val lo = (edges[b] / binHz).toInt().coerceIn(1, maxBin)
             val hi = (edges[b + 1] / binHz).toInt().coerceIn(lo, maxBin)
             var m = 0f

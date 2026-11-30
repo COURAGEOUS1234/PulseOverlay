@@ -105,7 +105,8 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 2, pad, pad)
         }
         rootLayout = root
-        root.addView(TextView(this).apply { text = "Pulse Overlay"; textSize = 26f })
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        root.addView(TextView(this).apply { text = "Pulse Overlay  v$version"; textSize = 26f })
         status = TextView(this).apply { textSize = 14f; setPadding(0, dp(4), 0, dp(16)) }
         root.addView(status)
 

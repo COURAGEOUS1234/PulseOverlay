@@ -95,6 +95,9 @@ class VisualizerService : Service() {
             return START_NOT_STICKY
         }
 
+        // Capture is 16-bit (real silence ≈ −90 dB+); the Visualizer is 8-bit, so its rounding
+        // noise alone reaches ≈ −42 dB and needs a higher gate.
+        processor.gate = if (src is PlaybackCaptureSource) 0.0016f else 0.03f
         try {
             src.start(processor)
             source = src
