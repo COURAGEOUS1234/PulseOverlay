@@ -137,6 +137,17 @@ class VisualizerService : Service() {
         view.style = prefs.style
         view.sizeFraction = prefs.size
         view.monochrome = prefs.colorMode == ColorMode.WHITE
+        view.response = prefs.response
+        view.syncDelayMs = prefs.syncDelayMs
+        processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight
+        view.obsidianSettings.apply {
+            height = prefs.obs("height", 1f)
+            saturation = prefs.obs("sat", 1.1f)
+            gloss = prefs.obs("gloss", 1f)
+            rimWidth = prefs.obs("rim", 1f)
+            droplets = prefs.obs("drops", 1f)
+            nebula = prefs.obs("neb", 1f)
+        }
         view.salt.apply {
             grainPx = prefs.grainPx
             targetCount = prefs.grainCount

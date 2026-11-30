@@ -75,6 +75,19 @@ class Prefs(context: Context) {
         get() = sp.getFloat("sens", 1f).coerceIn(0.3f, 3f)
         set(v) = sp.edit().putFloat("sens", v.coerceIn(0.3f, 3f)).apply()
 
+    // ---- Motion (all themes)
+    var response: Float
+        get() = sp.getFloat("response", 0.8f).coerceIn(0f, 1f)
+        set(v) = sp.edit().putFloat("response", v.coerceIn(0f, 1f)).apply()
+
+    var syncDelayMs: Int
+        get() = sp.getInt("sync_delay", 0).coerceIn(0, 500)
+        set(v) = sp.edit().putInt("sync_delay", v.coerceIn(0, 500)).apply()
+
+    // ---- Liquid obsidian
+    fun obs(key: String, def: Float) = sp.getFloat("obs_$key", def)
+    fun setObs(key: String, v: Float) = sp.edit().putFloat("obs_$key", v).apply()
+
     fun listen(l: SharedPreferences.OnSharedPreferenceChangeListener) =
         sp.registerOnSharedPreferenceChangeListener(l)
 

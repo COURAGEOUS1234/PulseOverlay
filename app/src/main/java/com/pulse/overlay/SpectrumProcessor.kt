@@ -28,6 +28,9 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     @Volatile var level = 0f
         private set
 
+    /** How fast bands fall after a peak (units/s). Higher = snappier, tighter to the audio. */
+    @Volatile var decayPerSec = 3f
+
     private var bassAvg = 0f
     private var lastBeatNanos = 0L
     private val bassBands: Int
@@ -73,7 +76,7 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         val bottom = peakDb - RANGE_DB
 
         val attack = 1f - exp(-dt / ATTACK_SEC)
-        val decay = DECAY_PER_SEC * dt
+        val decay = decayPerSec * dt
         for (b in 0 until bandCount) {
             val v = ((raw[b] - bottom) / RANGE_DB).coerceIn(0f, 1f)
             val s = smooth[b]
@@ -114,6 +117,5 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         private const val PEAK_RELEASE_DB_PER_SEC = 6f
         private const val TILT_DB_PER_OCTAVE = 3f
         private const val ATTACK_SEC = 0.025f
-        private const val DECAY_PER_SEC = 1.8f
     }
 }

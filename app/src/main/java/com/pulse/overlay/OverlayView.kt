@@ -40,6 +40,18 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     val salt = SaltSim(resources.displayMetrics.density)
     private var obsidian: ObsidianRenderer? = null
+    val obsidianSettings = ObsidianSettings()
+
+    /** 0 = smooth, 1 = instant: how tightly the drawing follows the analysed audio. */
+    var response = 0.8f
+
+    /** Holds visuals back to match delayed output (e.g. Bluetooth headphones), 0–500 ms. */
+    var syncDelayMs = 0
+
+    private class Snap(val t: Long, val bands: FloatArray, val beat: Float, val level: Float)
+    private val history = ArrayDeque<Snap>()
+    private var beatNow = 0f
+    private var levelNow = 0f
     private var obsidianFailed = false
 
     /** Album-art palette ([ArtPalette.SIZE] stops) or null for the shifting rainbow. */
@@ -80,9 +92,22 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         time += dt
 
         // Render-side easing so the 20 Hz Visualizer source still animates smoothly at 60/120 Hz.
-        val target = processor.bands
+        var target = processor.bands
+        beatNow = processor.beat
+        levelNow = processor.level
+        if (syncDelayMs > 0) {
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            history.addLast(Snap(nowMs, target, beatNow, levelNow))
+            val cutoff = nowMs - syncDelayMs
+            while (history.size > 1 && history[1].t <= cutoff) history.removeFirst()
+            val snap = history.first()
+            target = snap.bands; beatNow = snap.beat; levelNow = snap.level
+        } else if (history.isNotEmpty()) {
+            history.clear()
+        }
         if (shown.size != target.size) shown = FloatArray(target.size)
-        for (i in shown.indices) shown[i] += (target[i] - shown[i]) * 0.35f
+        val ease = 0.2f + 0.8f * response
+        for (i in shown.indices) shown[i] += (target[i] - shown[i]) * ease
         val w = processor.wave
         if (w.size == shownWave.size) for (i in w.indices) shownWave[i] += (w[i] - shownWave[i]) * 0.5f
         hueShift = (hueShift + 0.25f) % 360f
@@ -97,7 +122,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.MATTER -> drawMatter(canvas, dt)
             VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
             VizStyle.SALT -> {
-                salt.step(width, height, dt, shown, processor.beat, sizeFraction)
+                salt.step(width, height, dt, shown, beatNow, sizeFraction)
                 salt.draw(canvas, ::colorAt, monochrome)
             }
         }
@@ -226,7 +251,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val slot = width.toFloat() / GLASS_BARS
         val barW = slot * 0.78f
         val rad = barW / 2f
-        val lift = processor.beat * 6f * density // whole row hops slightly on the beat
+        val lift = beatNow * 6f * density // whole row hops slightly on the beat
 
         glassPath.reset()
         for (g in 0 until GLASS_BARS) {
@@ -320,8 +345,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         try {
             val r = obsidian ?: ObsidianRenderer(density).also { obsidian = it }
             r.draw(
-                canvas, width, height, dt, shown, processor.level, processor.beat, sizeFraction,
-                if (palActive && !monochrome) pal.copyOf() else null, monochrome,
+                canvas, width, height, dt, shown, levelNow, beatNow, sizeFraction,
+                if (palActive && !monochrome) pal.copyOf() else null, monochrome, obsidianSettings,
             )
         } catch (e: RuntimeException) {
             // AGSL compiles on-device; if this GPU/driver rejects it, degrade instead of crashing.
@@ -354,13 +379,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val w = width.toFloat()
         val h = height.toFloat()
         val maxH = h * sizeFraction
-        val level = processor.level
-        val beat = processor.beat
+        val level = levelNow
+        val beat = beatNow
         var treble = 0f
         for (k in (n * 2 / 3) until n) treble += shown[k]
         treble /= (n - n * 2 / 3)
 
-        scroll = (scroll + dt * (18f + level * 220f + beat * 120f) * density) % (w + 2 * w / MATTER_BLOBS)
+        scroll = (scroll + dt * (level * 220f + beat * 120f) * density) % (w + 2 * w / MATTER_BLOBS)
         val hw = Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated
         if (hw) {
             drawMatterLayer(canvas, coreOnly = false, w, h, maxH, level, beat, treble)

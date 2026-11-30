@@ -104,6 +104,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
         }
+        rootLayout = root
         root.addView(TextView(this).apply { text = "Pulse Overlay"; textSize = 26f })
         status = TextView(this).apply { textSize = 14f; setPadding(0, dp(4), 0, dp(16)) }
         root.addView(status)
@@ -130,6 +131,20 @@ class MainActivity : Activity() {
 
         root.addView(header("Size"))
         root.addView(slider(0.1f, 0.7f, prefs.size) { prefs.size = it })
+
+        root.addView(header("Motion (all themes)"))
+        root.addView(label("Response: smooth ← → tight to the beat"))
+        root.addView(slider(0f, 1f, prefs.response) { prefs.response = it })
+        root.addView(label("Sync delay 0–500 ms (raise for Bluetooth headphones if visuals run early)"))
+        root.addView(slider(0f, 500f, prefs.syncDelayMs.toFloat()) { prefs.syncDelayMs = it.toInt() })
+
+        root.addView(header("Liquid obsidian"))
+        obsSlider("Height", "height", 0.3f, 3f, 1f)
+        obsSlider("Colour saturation", "sat", 0f, 2f, 1.1f)
+        obsSlider("Gloss / reflections", "gloss", 0f, 2f, 1f)
+        obsSlider("Rim width", "rim", 0.4f, 2.5f, 1f)
+        obsSlider("Droplets", "drops", 0f, 2f, 1f)
+        obsSlider("Nebula inside the liquid", "neb", 0f, 2f, 1f)
 
         root.addView(header("Salt on a speaker"))
         root.addView(label("Grain size (1–8 px)"))
@@ -177,6 +192,13 @@ class MainActivity : Activity() {
         if (MediaArtWatcher.isAccessGranted(this)) return
         toast("Turn on Pulse Overlay in the list. If it's greyed out: Settings → Apps → Pulse Overlay → ⋮ → Allow restricted settings, then try again.")
         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private lateinit var rootLayout: LinearLayout
+
+    private fun obsSlider(title: String, key: String, min: Float, max: Float, def: Float) {
+        rootLayout.addView(label(title))
+        rootLayout.addView(slider(min, max, prefs.obs(key, def)) { prefs.setObs(key, it) })
     }
 
     private fun label(t: String) = TextView(this).apply {

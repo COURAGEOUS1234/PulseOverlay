@@ -13,20 +13,35 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Live-adjustable look for Liquid obsidian (plain class: safe to hold on any API level). */
+class ObsidianSettings {
+    var height = 1f       // how high the liquid rises / droplets fly, × Size
+    var saturation = 1.1f // rim + nebula colour saturation
+    var gloss = 1f        // reflection + highlight strength
+    var rimWidth = 1f     // spectrum band width
+    var droplets = 1f     // amount of thrown droplets
+    var nebula = 1f       // starfield/nebula visibility inside the liquid
+}
+
 /**
- * "Liquid obsidian" (Android 13+): glossy black liquid metaballs with a thermal-spectrum rim.
+ * "Liquid obsidian" (Android 13+): studio-lit glossy black liquid with a thermal-spectrum rim.
  *
- * Pipeline per frame:
- *  1. Draw a white density field into a RenderNode limited to the bottom strip: a flowing pool of
- *     blobs (driven by the bands) plus beat-thrown droplets drawn as teardrops (head + thinner
- *     tail along velocity) that pinch off the pool and merge back in.
- *  2. Blur it (metaball field), then an AGSL shader reads the blurred alpha:
- *     - outside the surface: a thin spectrum band, black → red → orange → yellow → cyan → blue,
- *       hotter and narrower on the side facing the light, fading out like a glow;
- *     - inside: near-black liquid lit from the field's gradient as a height map: a sharp
- *       specular highlight, a broad soft one, Fresnel rim, softbox sky reflection;
- *     - deep inside: a faint starfield and nebula seen "through" the glossy surface,
- *       pulsing with the beat.
+ * Motion is strictly audio-driven: in silence the pool is a still, thin film. Pool bulges follow
+ * the bands under them directly. Droplets are only thrown on detected bass onsets.
+ *
+ * Shading (AGSL on the blurred metaball field):
+ *  - Anti-aliased surface edge (smoothstep over one pixel of field gradient), so outlines aren't jagged.
+ *  - Normals from a 3×3 Sobel over a wider tap, using a dome height curve h = sqrt(q).
+ *    That removes 8-bit banding and gives steep, rounded edges like real surface tension.
+ *  - Studio environment reflection: a grey cyclorama, a large rectangular key softbox upper-left and a
+ *    vertical strip light right, as crisp window-shaped reflections like the reference. Fresnel-
+ *    weighted on near-black, plus a tight point specular for sparkle on small beads.
+ *  - Thermal rim outside the edge: dark red → red → orange → yellow → cyan → blue. Hotter and
+ *    narrower facing the light, with a soft bloom beyond it and a soft contact shadow cast down-right
+ *    onto whatever is behind the overlay.
+ *  - Interior: fbm nebula + round twinkling stars, visible through the gloss and pulsing on beats.
+ *  - Album-art mode: rim runs through the art's colours dark → bright, the body is tinted by the
+ *    darkest, the nebula swirls between the mid tones, and highlights lean to the brightest.
  */
 @TargetApi(33)
 class ObsidianRenderer(private val density: Float) {
@@ -45,7 +60,6 @@ class ObsidianRenderer(private val density: Float) {
     private var lastBeat = 0f
     private var rng = 0x2545F491
 
-    // Droplets (fixed pool, recycled; they always start inside the liquid).
     private val dx = FloatArray(MAX_DROPS)
     private val dy = FloatArray(MAX_DROPS)
     private val dvx = FloatArray(MAX_DROPS)
@@ -60,35 +74,35 @@ class ObsidianRenderer(private val density: Float) {
         return (s ushr 8) * (1f / 16_777_216f)
     }
 
-    /**
-     * @param palette 4 album-art stops, or null
-     * @param mono plain-white mode → silver rim
-     */
+    private fun lum(c: Int) = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
+
     fun draw(
         canvas: Canvas, w: Int, h: Int, dt: Float, bands: FloatArray, level: Float, beat: Float,
-        sizeFraction: Float, palette: IntArray?, mono: Boolean,
+        sizeFraction: Float, palette: IntArray?, mono: Boolean, set: ObsidianSettings,
     ) {
         if (w == 0 || h == 0 || bands.isEmpty()) return
         time += dt
         val wf = w.toFloat()
-        val maxH = h * sizeFraction
-        val regionH = min(h.toFloat(), maxH * 1.25f + 60f * density)
+        val maxH = h * sizeFraction * set.height
+        val regionH = min(h.toFloat(), maxH * 1.3f + 80f * density)
         val top = h - regionH
-        val bottom = regionH // local coords inside the node
+        val bottom = regionH
         val g = 2600f * density
         val n = bands.size
+        val active = min(1f, level * 5f) // 0 in silence → no idle motion at all
 
-        // ---- simulate droplets
+        // ---- droplets: thrown only on bass onsets, merge back into the pool
         val kick = beat > 0.9f && lastBeat <= 0.9f
         lastBeat = beat
-        val floorH = (10f + 30f * level) * density
+        val floorH = (3f + 26f * level * set.height) * density
         val surface = bottom - floorH
-        if (kick) {
-            val count = 4 + (level * 12f).toInt()
+        if (kick && set.droplets > 0f) {
+            val count = ((4 + level * 12f) * set.droplets).toInt()
             repeat(count) { spawn(wf, surface, maxH, bands, g, big = true) }
         }
-        // Continuous spray from loud regions.
-        if (rand() < dt * 12f * level) spawn(wf, surface, maxH, bands, g, big = false)
+        if (set.droplets > 0f && rand() < dt * 10f * level * level * set.droplets) {
+            spawn(wf, surface, maxH, bands, g, big = false)
+        }
         for (i in 0 until MAX_DROPS) {
             if (!alive[i]) continue
             dvy[i] += g * dt
@@ -97,64 +111,65 @@ class ObsidianRenderer(private val density: Float) {
             dy[i] += dvy[i] * dt
             if (dx[i] < 0f || dx[i] > wf) dvx[i] = -dvx[i] * 0.5f
             dx[i] = dx[i].coerceIn(0f, wf)
-            if (dvy[i] > 0f && dy[i] > surface - dr[i] * 0.2f) alive[i] = false // merged back in
+            if (dvy[i] > 0f && dy[i] > surface - dr[i] * 0.2f) alive[i] = false
         }
 
-        // ---- record the density field
+        // ---- density field (white = liquid)
         node.setPosition(0, top.toInt(), w, h)
         val rc = node.beginRecording()
         rc.drawRect(-20f, surface, wf + 20f, bottom + 40f * density, blob)
         val slot = wf / POOL_BLOBS
-        scroll = (scroll + dt * (14f + level * 160f + beat * 90f) * density) % (wf + 2 * slot)
+        scroll = (scroll + dt * (level * 150f + beat * 80f) * density) % (wf + 2 * slot)
         for (i in 0 until POOL_BLOBS + 2) {
             var x = ((i * slot + scroll) % (wf + 2 * slot)) - slot
-            x += sin(time * 0.8f + i * 1.9f) * slot * 0.3f
+            x += sin(time * 0.8f + i * 1.9f) * slot * 0.3f * active
             val e = bands[((x / wf).coerceIn(0f, 1f) * (n - 1)).toInt()]
-            val r = slot * 0.42f + e * maxH * 0.32f + beat * slot * 0.25f
-            val cy = surface + r * 0.35f - e * maxH * 0.22f + sin(time * 1.4f + i) * 2f * density
+            val r = slot * 0.2f + e * maxH * 0.32f + beat * slot * 0.2f
+            val cy = surface + r * 0.45f - e * maxH * 0.25f
             rc.drawCircle(x, cy, r, blob)
         }
         for (i in 0 until MAX_DROPS) {
             if (!alive[i]) continue
             val r = dr[i]
             val sp = sqrt(dvx[i] * dvx[i] + dvy[i] * dvy[i])
-            val len = min(sp * 0.035f, r * 4f)
+            val len = min(sp * 0.03f, r * 3.5f)
             if (len > 1f) {
-                // Teardrop: tail trails behind the head, thinner than it.
-                tail.strokeWidth = r * 1.15f
+                tail.strokeWidth = r * 1.1f
                 rc.drawLine(dx[i], dy[i], dx[i] - dvx[i] / sp * len, dy[i] - dvy[i] / sp * len, tail)
             }
             rc.drawCircle(dx[i], dy[i], r, blob)
         }
         node.endRecording()
 
-        // ---- shade
+        // ---- shading uniforms
+        val blur = BLUR_DP * density
         shader.setFloatUniform("time", time)
         shader.setFloatUniform("beat", beat)
-        shader.setFloatUniform("px", max(1.5f, 1.5f * density))
-        shader.setFloatUniform("nscale", BLUR_DP * density * 0.9f)
+        shader.setFloatUniform("tap", max(2f, 2.5f * density))
+        shader.setFloatUniform("domeH", blur * 2.2f)
         shader.setFloatUniform("mode", if (mono) 2f else if (palette != null) 1f else 0f)
+        shader.setFloatUniform("sat", set.saturation)
+        shader.setFloatUniform("gloss", set.gloss)
+        shader.setFloatUniform("rimW", set.rimWidth)
+        shader.setFloatUniform("nebAmt", set.nebula)
+        shader.setFloatUniform("shadowOff", 5f * density)
         val p = (palette ?: DEFAULT_PAL).sortedBy { lum(it) }
         shader.setColorUniform("c0", p[0])
         shader.setColorUniform("c1", p[1 % p.size])
         shader.setColorUniform("c2", p[2 % p.size])
         shader.setColorUniform("c3", p[3 % p.size])
-        // Uniforms are captured when the effect is created, so rebuild it each frame (cheap).
         node.setRenderEffect(
             RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(shader, "content"),
-                RenderEffect.createBlurEffect(BLUR_DP * density, BLUR_DP * density, Shader.TileMode.DECAL),
+                RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL),
             )
         )
         canvas.drawRenderNode(node)
     }
 
-    private fun lum(c: Int) = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
-
     private fun spawn(w: Float, surface: Float, maxH: Float, bands: FloatArray, g: Float, big: Boolean) {
         val i = alive.indexOfFirst { !it }
         if (i < 0) return
-        // Prefer louder spots: best of 3 random positions.
         var bx = 0f
         var be = -1f
         repeat(3) {
@@ -162,12 +177,13 @@ class ObsidianRenderer(private val density: Float) {
             val e = bands[((x / w) * (bands.size - 1)).toInt()]
             if (e > be) { be = e; bx = x }
         }
-        val apex = maxH * (0.25f + 0.75f * be) * (0.6f + 0.4f * rand()) * if (big) 1f else 0.5f
+        if (be < 0.15f) return // nothing loud enough here to throw liquid
+        val apex = maxH * be * (0.6f + 0.4f * rand()) * if (big) 1f else 0.45f
         val up = sqrt(2f * g * apex)
-        dr[i] = (if (big) 7f + 9f * rand() else 5f + 3f * rand()) * density * (0.7f + 0.5f * be)
+        dr[i] = (if (big) 6f + 9f * rand() else 4.5f + 2.5f * rand()) * density * (0.7f + 0.5f * be)
         dx[i] = bx
-        dy[i] = surface + dr[i] * 0.6f // starts inside the liquid, so it necks and pinches off
-        dvx[i] = (rand() * 2f - 1f) * up * 0.25f
+        dy[i] = surface + dr[i] * 0.6f
+        dvx[i] = (rand() * 2f - 1f) * up * 0.22f
         dvy[i] = -up
         alive[i] = true
     }
@@ -182,34 +198,48 @@ class ObsidianRenderer(private val density: Float) {
             uniform shader content;
             uniform float time;
             uniform float beat;
-            uniform float px;
-            uniform float nscale;
+            uniform float tap;
+            uniform float domeH;
             uniform float mode;
+            uniform float sat;
+            uniform float gloss;
+            uniform float rimW;
+            uniform float nebAmt;
+            uniform float shadowOff;
             layout(color) uniform half4 c0;
             layout(color) uniform half4 c1;
             layout(color) uniform half4 c2;
             layout(color) uniform half4 c3;
 
             const float T = 0.5;
-            const float BAND = 0.22;
 
-            float fieldAt(float2 p) { return float(content.eval(p).a); }
+            float F(float2 p) { return float(content.eval(p).a); }
 
             float3 hue(float h) {
                 float3 k = abs(fract(float3(h) + float3(1.0, 0.6666667, 0.3333333)) * 6.0 - 3.0);
                 return clamp(k - 1.0, 0.0, 1.0);
             }
 
-            float3 edgeColor(float s) {
+            float3 sat3(float3 c, float s) {
+                float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+                return max(mix(float3(l), c, s), 0.0);
+            }
+
+            // s: 0 = at the surface (hot), 1 = outer edge of the band (cool)
+            float3 rimColor(float s) {
                 s = clamp(s, 0.0, 1.0);
-                if (mode < 0.5) return hue(s * 0.64);          // red → orange → yellow → green → cyan → blue
-                if (mode < 1.5) {
+                float3 c;
+                if (mode < 0.5) {
+                    c = hue(s * 0.66) * mix(0.55, 1.0, smoothstep(0.0, 0.2, s));
+                } else if (mode < 1.5) {
                     float p = s * 3.0;
-                    if (p < 1.0) return mix(float3(c0.rgb), float3(c1.rgb), p);
-                    if (p < 2.0) return mix(float3(c1.rgb), float3(c2.rgb), p - 1.0);
-                    return mix(float3(c2.rgb), float3(c3.rgb), p - 2.0);
+                    if (p < 1.0) c = mix(float3(c0.rgb), float3(c1.rgb), p);
+                    else if (p < 2.0) c = mix(float3(c1.rgb), float3(c2.rgb), p - 1.0);
+                    else c = mix(float3(c2.rgb), float3(c3.rgb), p - 2.0);
+                } else {
+                    c = mix(float3(1.0), float3(0.6, 0.65, 0.72), s);
                 }
-                return mix(float3(1.0), float3(0.55, 0.6, 0.68), s); // silver
+                return sat3(c, sat);
             }
 
             float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -222,57 +252,99 @@ class ObsidianRenderer(private val density: Float) {
                            mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x), u.y);
             }
 
-            half4 main(float2 xy) {
-                float f = fieldAt(xy);
-                if (f < T - BAND) return half4(0.0);
-
-                float gx = fieldAt(xy + float2(px, 0.0)) - fieldAt(xy - float2(px, 0.0));
-                float gy = fieldAt(xy + float2(0.0, px)) - fieldAt(xy - float2(0.0, px));
-                float glen = length(float2(gx, gy));
-                float2 outward = glen > 0.00001 ? -float2(gx, gy) / glen : float2(0.0, -1.0);
-                float2 light2 = normalize(float2(-0.35, -0.94));     // upper-left key light
-                float facing = clamp(dot(outward, light2) * 0.5 + 0.5, 0.0, 1.0);
-
-                // Outside the surface: thin thermal rim that glows outward.
-                if (f < T) {
-                    float d = (T - f) / BAND;
-                    float s = d * mix(1.15, 0.55, facing);           // hotter/narrower toward the light
-                    float a = pow(1.0 - d, 1.6) * 0.95;
-                    return half4(half3(edgeColor(s) * a), half(a));
+            float fbm(float2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                for (int i = 0; i < 4; i++) {
+                    v += a * noise(p);
+                    p = p * 2.03 + float2(17.0, 9.0);
+                    a *= 0.5;
                 }
+                return v;
+            }
 
-                // Inside: glossy black liquid, field gradient used as a height map.
-                float3 N = normalize(float3(-gx * nscale / (2.0 * px), -gy * nscale / (2.0 * px), 1.0));
-                float3 L = normalize(float3(-0.35, -0.75, 0.65));
+            // Studio: grey cyclorama, rectangular key softbox upper-left, vertical strip light right.
+            float3 env(float3 R) {
+                float up = -R.y;
+                float3 cyc = mix(float3(0.015), float3(0.62, 0.64, 0.68), smoothstep(-0.35, 0.85, up));
+                float2 kb = R.xy - float2(-0.40, -0.55);
+                float key = (1.0 - smoothstep(0.17, 0.20, abs(kb.x))) * (1.0 - smoothstep(0.10, 0.125, abs(kb.y)));
+                float2 sb = R.xy - float2(0.60, -0.05);
+                float strip = (1.0 - smoothstep(0.03, 0.045, abs(sb.x))) * (1.0 - smoothstep(0.32, 0.40, abs(sb.y)));
+                return cyc * 0.5 + float3(key) * 14.0 + float3(strip) * 7.0;
+            }
+
+            half4 main(float2 xy) {
+                float f = F(xy);
+                float2 so = float2(0.45, 1.0) * shadowOff;
+                float fs = F(xy - so);
+                float band = 0.2 * rimW;
+                if (f < T - band * 2.0 && fs < T - 0.3) return half4(0.0);
+
+                float s = tap;
+                float tl = F(xy + float2(-s, -s)); float tc = F(xy + float2(0.0, -s)); float tr = F(xy + float2(s, -s));
+                float ml = F(xy + float2(-s, 0.0));                                     float mr = F(xy + float2(s, 0.0));
+                float bl = F(xy + float2(-s, s));  float bc = F(xy + float2(0.0, s));  float br = F(xy + float2(s, s));
+                float gx = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) / (8.0 * s);
+                float gy = ((bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) / (8.0 * s);
+                float glen = length(float2(gx, gy));
+                float2 outward = glen > 0.000001 ? -float2(gx, gy) / glen : float2(0.0, -1.0);
+                float facing = clamp(dot(outward, normalize(float2(-0.4, -0.92))) * 0.5 + 0.5, 0.0, 1.0);
+
+                float aa = max(glen * 0.8, 0.002);
+                float edge = smoothstep(T - aa, T + aa, f);
+
+                float d = clamp((T - f) / band, 0.0, 1.0);
+                float sRim = d * mix(1.2, 0.55, facing);
+                float rimA = pow(1.0 - d, 1.4) * 0.97;
+                float3 rimC = rimColor(sRim);
+                float d2 = clamp((T - f) / (band * 2.0), 0.0, 1.0);
+                float bloomA = pow(1.0 - d2, 2.2) * 0.28;
+                float3 bloomC = rimColor(0.75);
+                float shA = smoothstep(T - 0.3, T + 0.1, fs) * 0.32;
+                float3 outC = rimC * rimA + bloomC * bloomA * (1.0 - rimA);
+                float outA = rimA + bloomA * (1.0 - rimA);
+                outA = outA + shA * (1.0 - outA);
+
+                if (edge <= 0.0) return half4(half3(outC), half(outA));
+
+                float q = clamp((f - T) / (1.0 - T), 0.02, 1.0);
+                float dhdf = 0.5 / sqrt(q) / (1.0 - T);
+                float3 N = normalize(float3(-gx * dhdf * domeH, -gy * dhdf * domeH, 1.0));
                 float3 V = float3(0.0, 0.0, 1.0);
-                float3 H = normalize(L + V);
-                float nh = max(dot(N, H), 0.0);
-                float spec = pow(nh, 140.0) * 1.8 + pow(nh, 16.0) * 0.10;
-                float fres = 0.04 + 0.96 * pow(1.0 - clamp(N.z, 0.0, 1.0), 5.0);
+                float nv = clamp(N.z, 0.0, 1.0);
+                float fres = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
                 float3 R = reflect(-V, N);
-                float sky = smoothstep(-0.1, 0.9, -R.y);
-                float env = (0.05 + 0.6 * sky) * fres + 0.015;
+                float3 L = normalize(float3(-0.4, -0.7, 0.6));
+                float nh = max(dot(N, normalize(L + V)), 0.0);
+                float spark = pow(nh, 400.0) * 3.0;
 
-                // Deep inside: stars and nebula behind the gloss.
-                float depth = smoothstep(T + 0.12, 0.98, f);
-                float h = hash(floor(xy / 5.0));
-                float star = step(0.994, h) * (0.55 + 0.45 * sin(time * 3.0 + h * 60.0));
-                float neb = noise(xy * 0.004 + float2(time * 0.03, 0.0)) * noise(xy * 0.009 - float2(0.0, time * 0.02));
                 bool album = mode > 0.5 && mode < 1.5;
-                // Album mode: nebula swirls between two art colours, stars take the brightest accent.
-                float swirl = noise(xy * 0.006 + float2(0.0, time * 0.05));
-                float3 nebCol = album ? mix(float3(c1.rgb), float3(c2.rgb), swirl) : float3(0.15, 0.45, 1.0);
-                float3 starCol = album ? mix(float3(1.0), float3(c3.rgb), 0.5) : float3(1.0);
-                float3 voidCol = (starCol * star + nebCol * neb * (0.35 + 0.6 * beat)) * depth;
+                float3 shine = album ? mix(float3(1.0), float3(c3.rgb), 0.22) : float3(1.0);
+                float3 body = album ? float3(c0.rgb) * 0.08 + 0.004 : float3(0.006);
 
-                // Body: near-black, tinted toward the art's darkest colour; reflections carry a hint of its accent.
-                float3 body = album ? float3(c0.rgb) * 0.10 + 0.006 : float3(0.012);
-                float3 shine = album ? mix(float3(1.0), float3(c3.rgb), 0.25) : float3(1.0);
+                float depth = smoothstep(T + 0.15, 0.97, f) * nebAmt;
+                float2 cell = floor(xy / 7.0);
+                float hs = hash(cell);
+                float2 off = float2(hash(cell + 3.1), hash(cell + 7.7)) * 0.6 + 0.2;
+                float star = step(0.985, hs) * smoothstep(0.16, 0.0, length(fract(xy / 7.0) - off))
+                           * (0.6 + 0.4 * sin(time * 2.5 + hs * 50.0));
+                float neb = fbm(xy * 0.0045 + float2(time * 0.02, -time * 0.015));
+                neb = smoothstep(0.35, 0.85, neb);
+                float3 nebC = album ? mix(float3(c1.rgb), float3(c2.rgb), fbm(xy * 0.003 + 5.0))
+                                    : mix(float3(0.05, 0.15, 0.6), float3(0.2, 0.75, 1.0), neb);
+                float3 voidC = (float3(star) * shine + sat3(nebC, sat) * neb * (0.45 + 0.7 * beat)) * depth;
 
-                // Hot seam just inside the boundary, continuous with the outer rim.
-                float seam = 1.0 - smoothstep(T, T + 0.06, f);
-                float3 col = body + voidCol + edgeColor(0.0) * seam * 0.55 + shine * (env + spec);
-                return half4(half3(col), 1.0);
+                float seam = 1.0 - smoothstep(T, T + 0.05, f);
+                float3 inC = body + voidC * (1.0 - fres)
+                           + shine * env(R) * fres * gloss
+                           + shine * spark * gloss
+                           + rimColor(0.0) * seam * 0.6;
+                inC = min(inC, float3(1.0));
+
+                float3 col = inC * edge + outC * (1.0 - edge);
+                float a = edge + outA * (1.0 - edge);
+                return half4(half3(col), half(a));
             }
         """.trimIndent()
     }

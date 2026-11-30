@@ -21,8 +21,21 @@ Stop from the notification or the app.
 - **Album-art colours:** reads the playing app's media session (needs **notification access**) and extracts a 4-stop vivid palette that glides between songs. Sideloaded on Android 13+: if the toggle is greyed out, go to Settings → Apps → Pulse Overlay → ⋮ → **Allow restricted settings**.
 - Debug builds are now signed with a fixed key (`app/debug.keystore`), so new builds install over old ones.
 
-## Liquid obsidian (v1.3, Android 13+)
-Glossy black liquid metaballs with a thermal-spectrum rim (black → red → orange → yellow → cyan → blue), modelled on oil-on-water / ferrofluid renders. An AGSL shader reads the blurred blob field as a height map: sharp specular highlight + soft one, Fresnel rim, softbox reflection, and a faint starfield and nebula deep inside that pulse with the beat. The rim is hotter and narrower on the side facing the light. Bass onsets throw teardrop droplets that pinch off the pool and merge back in, and loud passages add a fine spray. Album-art mode drives the whole look from the cover: the rim runs dark → bright through its colours, the body is tinted by its darkest tone, the nebula swirls between its mid tones, and highlights lean toward its brightest accent; Plain white gives a silver rim. Android 12 falls back to Morphing matter. Rendering is limited to the bottom strip to save GPU.
+## Liquid obsidian (v1.4, Android 13+)
+A studio-lit glossy black liquid with a thermal-spectrum rim, modelled on high-end CGI renders. The AGSL shader treats the blurred metaball field as a height map:
+- Sobel normals over a wide tap with a dome profile, so there's no 8-bit banding and the edges are rounded by surface tension.
+- Anti-aliased edges.
+- A reflected studio: grey cyclorama, a rectangular key softbox and a strip light, shown as crisp window-shaped reflections, Fresnel-weighted, plus pinpoint sparkle.
+- A rim running dark red → orange → yellow → cyan → blue, hotter and narrower facing the light, with a soft bloom and a contact shadow cast onto the app behind.
+- An fbm nebula and round twinkling stars inside.
+
+Motion is audio-only: silence leaves a still, thin film. Droplets are thrown only on bass onsets and pinch off as teardrops.
+
+Settings: height, colour saturation, gloss, rim width, droplets, nebula. Album-art mode drives the rim, body tint, nebula and highlights from the cover. Android 12 falls back to Morphing matter, as does any device whose GPU rejects the shader.
+
+## Motion settings (all themes)
+- **Response:** smooth ↔ tight. Sets both the band fall-off speed and the render easing.
+- **Sync delay:** 0–500 ms. Holds the visuals back to line up with delayed outputs such as Bluetooth headphones.
 
 ## Salt on a speaker (v1.2.1)
 A fixed bed of 4k–30k grains on an invisible vibrating surface along the bottom. Grains are created only when the bed is laid (at start, on rotation, or when you change the count) and always at the bottom: nothing spawns or vanishes mid-air. Each of the 160 columns follows the band under it. On the surface's upswing it launches its grains, and the jump height is proportional to that band's amplitude × sensitivity: amplitude 1.0 reaches the Size height, and there's no ceiling clamp. Bass onsets add 25%. Grains bounce with height ∝ bounciness² and settle into heaps that sink and slump. Colour is a continuous gradient across the screen, one shader per brightness variant. Settings: grain size, count, bounciness, heaviness, sensitivity. No grain-on-grain collisions yet.
