@@ -23,17 +23,32 @@ interface AudioSource {
 }
 
 /**
- * Captures what other apps are playing via AudioPlaybackCapture (Android 10+).
- * Apps that set allowAudioPlaybackCapture="false", and voice-call audio, come through as silence.
+ * Captures what other apps are playing via AudioPlaybackCapture (Android 10+). Rebuilt to verify
+ * itself instead of assuming:
+ *  - Records 48 kHz stereo PCM16, the internal mix's native format (no conversion stage), and
+ *    downmixes to mono for analysis.
+ *  - Reports the device the recorder is actually routed to ([routeName]) and the audio source id,
+ *    so diagnostics show whether it hears the internal playback mix or a microphone.
+ *    [routedToMic] lets the service refuse a mic route instead of drawing room noise.
+ *  - Always analyses the newest audio: after one blocking hop it drains any backlog without
+ *    blocking, so delay stays small and constant under load.
+ *  - A stream that re-delivers byte-identical buffers is treated as silence.
+ * Apps that set allowAudioPlaybackCapture="false", and calls, come through as silence.
  */
 class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSource {
-    private val sampleRate = 48_000 // the phone's mixer rate: no resampling stage, less delay
+    private val sampleRate = 48_000
     private val fftSize = 2048
-    private val hop = 512 // ≈10.7 ms of new audio per frame → ~94 analysis frames/s
+    private val hop = 512 // mono samples per analysis step (≈10.7 ms)
 
     @Volatile private var running = false
-    /** Consecutive reads that were byte-identical to the previous one (a stuck/stale stream). */
+    /** Consecutive reads byte-identical to the previous one (stuck/stale stream). */
     @Volatile var repeats = 0
+        private set
+    @Volatile var routeName = "?"
+        private set
+    @Volatile var routedToMic = false
+        private set
+    @Volatile var sourceId = -1
         private set
     private var record: AudioRecord? = null
     private var thread: Thread? = null
@@ -48,14 +63,14 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(sampleRate)
-            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
             .build()
         val minBuf = AudioRecord.getMinBufferSize(
-            sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
         )
         val rec = AudioRecord.Builder()
             .setAudioFormat(format)
-            .setBufferSizeInBytes(max(minBuf, hop * 2 * 8))
+            .setBufferSizeInBytes(max(minBuf, hop * 4 * 8))
             .setAudioPlaybackCaptureConfig(config)
             .build()
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
@@ -63,39 +78,54 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
             error("AudioRecord failed to initialise for playback capture")
         }
         rec.startRecording()
+        sourceId = rec.audioSource
+        updateRoute(rec)
+        rec.addOnRoutingChangedListener(
+            android.media.AudioRouting.OnRoutingChangedListener { updateRoute(it as AudioRecord) }, null,
+        )
         record = rec
         running = true
         thread = Thread({ loop(rec, sink) }, "pulse-capture").apply { start() }
     }
 
-    /**
-     * Always analyses the NEWEST audio. After each blocking read of one hop, any backlog that
-     * piled up while this thread was descheduled is drained without blocking and folded into the
-     * window. Old audio is never analysed late, so latency stays minimal and constant instead
-     * of drifting with system load.
-     */
+    private fun updateRoute(rec: AudioRecord) {
+        val d = rec.routedDevice
+        routeName = when (d?.type) {
+            null -> "none"
+            android.media.AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "playback-mix"
+            android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "BUILT-IN MIC"
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "HEADSET MIC"
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BT MIC"
+            else -> "type${d.type}"
+        }
+        routedToMic = d?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC ||
+            d?.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            d?.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+    }
+
     private fun loop(rec: AudioRecord, sink: FrameSink) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val chunk = ShortArray(fftSize * 2)
-        val prev = ShortArray(hop)
+        val stereoHop = hop * 2
+        val chunk = ShortArray(fftSize * 4)
+        val prev = ShortArray(stereoHop)
         val ring = FloatArray(fftSize)
         val fft = Fft(fftSize)
         val binHz = sampleRate.toFloat() / fftSize
         while (running) {
             var got = 0
-            while (got < hop && running) {
-                val n = rec.read(chunk, got, hop - got, AudioRecord.READ_BLOCKING)
-                if (n < 0) return // ERROR_INVALID_OPERATION / ERROR_DEAD_OBJECT: recorder stopped
+            while (got < stereoHop && running) {
+                val n = rec.read(chunk, got, stereoHop - got, AudioRecord.READ_BLOCKING)
+                if (n < 0) return // recorder stopped / dead
                 got += n
             }
             if (!running) return
             var same = true
-            for (i in 0 until hop) if (chunk[i] != prev[i]) { same = false; break }
-            System.arraycopy(chunk, 0, prev, 0, hop)
+            for (i in 0 until stereoHop) if (chunk[i] != prev[i]) { same = false; break }
+            System.arraycopy(chunk, 0, prev, 0, stereoHop)
             repeats = if (same) repeats + 1 else 0
-            if (repeats >= 2) java.util.Arrays.fill(chunk, 0, got, 0.toShort()) // stale → silence
+            if (repeats >= 2) java.util.Arrays.fill(chunk, 0, got, 0.toShort())
             push(ring, chunk, got)
-            while (running) { // drain backlog
+            while (running) { // drain backlog: only the newest audio matters
                 val n = rec.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
                 if (n < 0) return
                 if (n == 0) break
@@ -105,13 +135,16 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
         }
     }
 
-    /** Appends n samples to the sliding analysis window, keeping only the newest fftSize. */
+    /** Appends n interleaved stereo samples (downmixed) to the sliding mono window. */
     private fun push(ring: FloatArray, src: ShortArray, n: Int) {
-        if (n >= fftSize) {
-            for (i in 0 until fftSize) ring[i] = src[n - fftSize + i] / 32768f
+        val frames = n / 2
+        if (frames <= 0) return
+        if (frames >= fftSize) {
+            val base = (frames - fftSize) * 2
+            for (i in 0 until fftSize) ring[i] = (src[base + 2 * i] + src[base + 2 * i + 1]) / 65536f
         } else {
-            System.arraycopy(ring, n, ring, 0, fftSize - n)
-            for (i in 0 until n) ring[fftSize - n + i] = src[i] / 32768f
+            System.arraycopy(ring, frames, ring, 0, fftSize - frames)
+            for (i in 0 until frames) ring[fftSize - frames + i] = (src[2 * i] + src[2 * i + 1]) / 65536f
         }
     }
 

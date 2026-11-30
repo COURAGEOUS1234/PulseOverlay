@@ -42,6 +42,11 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     var playState: PlaybackStateWatcher? = null
     var captureSource: PlaybackCaptureSource? = null
     private var notPlayingSince = 0L
+    private val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+    private var playersCheckedAt = 0L
+    private var mediaPlayers = -1   // active media/game/unknown players per AudioManager
+    private var noPlayersSince = 0L
+    private var playersEverSeen = false // only trust "0 players" once this phone has reported one
     private val diagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 13f * resources.displayMetrics.density
@@ -120,7 +125,24 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             if (notPlayingSince == 0L) notPlayingSince = nowN
             nowN - notPlayingSince > PAUSE_GRACE_NANOS
         } else { notPlayingSince = 0L; false }
-        val stale = sessionSilent || nowN - processor.lastFrameNanos > STALE_NANOS
+        // Android's own list of active players: if nothing that we capture is playing, it's silence,
+        // whatever the input stream contains. Polled ~10×/s.
+        if (nowN - playersCheckedAt > 100_000_000L) {
+            playersCheckedAt = nowN
+            mediaPlayers = runCatching {
+                audioManager.activePlaybackConfigurations.count {
+                    val u = it.audioAttributes.usage
+                    u == android.media.AudioAttributes.USAGE_MEDIA || u == android.media.AudioAttributes.USAGE_GAME ||
+                        u == android.media.AudioAttributes.USAGE_UNKNOWN
+                }
+            }.getOrDefault(-1)
+            if (mediaPlayers > 0) playersEverSeen = true
+        }
+        val playersSilent = if (playersEverSeen && mediaPlayers == 0) {
+            if (noPlayersSince == 0L) noPlayersSince = nowN
+            nowN - noPlayersSince > PAUSE_GRACE_NANOS
+        } else { noPlayersSince = 0L; false }
+        val stale = sessionSilent || playersSilent || nowN - processor.lastFrameNanos > STALE_NANOS
         if (stale) { // no audio arriving (everything paused): fall to silence, don't freeze
             if (silent.size != target.size) silent = FloatArray(target.size)
             target = silent; beatNow = 0f; levelNow = 0f
@@ -163,6 +185,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         postInvalidateOnAnimation()
     }
 
+    private fun playersSilentNow() = (playersEverSeen && mediaPlayers == 0) || playState?.playing == false
+
     private fun activePlayers(): String = runCatching {
         val am = context.getSystemService(android.media.AudioManager::class.java)
         val cfgs = am.activePlaybackConfigurations
@@ -189,6 +213,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val ageMs = (now - processor.lastFrameNanos) / 1_000_000L
         var maxBand = 0f
         for (v in shown) maxBand = max(maxBand, v)
+        val stale = playersSilentNow()
         val lines = listOf(
             "PULSE DIAG  v${BuildInfo.version(context)}  src=$diagSource",
             "audio frames/s ${"%.0f".format(diagFps)}   last frame ${ageMs} ms ago",
@@ -197,6 +222,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             "max band ${"%.2f".format(maxBand)}   draw ${"%.0f".format(drawFps)} fps   style=$style",
             "media: ${playState?.let { w -> (when (w.playing) { true -> "PLAYING"; false -> "NOT PLAYING"; null -> "unknown" }) + "  [" + w.summary + "]" } ?: "no notification access"}",
             "players: ${activePlayers()}   repeated chunks ${captureSource?.repeats ?: 0}",
+            "route: ${captureSource?.let { it.routeName + "  source=" + it.sourceId } ?: "n/a"}   gate: ${if (stale) "SILENT" else "live"}",
         )
         var y = 60f * density
         for (l in lines) { canvas.drawText(l, 12f * density, y, diagPaint); y += diagPaint.textSize * 1.35f }

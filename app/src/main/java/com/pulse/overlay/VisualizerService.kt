@@ -107,6 +107,12 @@ class VisualizerService : Service() {
         }
         try {
             src.start(processor)
+            if (src is PlaybackCaptureSource && src.routedToMic) {
+                // Never visualise the room: this device handed us a microphone instead of the mix.
+                src.stop()
+                fail("This phone routed capture to the microphone (${src.routeName}). Use Global Visualizer mode.")
+                return START_NOT_STICKY
+            }
             source = src
             running = true
             updateBackdrop()
