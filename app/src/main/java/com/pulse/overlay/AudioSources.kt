@@ -11,9 +11,12 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
-/** Receives one analysis frame: linear magnitudes per FFT bin, Hz per bin, and time-domain samples (-1..1). */
-fun interface FrameSink {
-    fun onFrame(magnitudes: FloatArray, binHz: Float, waveform: FloatArray)
+/**
+ * Receives one analysis frame: linear magnitudes per FFT bin for the left channel (or mono) and
+ * the right channel (null for mono sources), Hz per bin, and mono time-domain samples (-1..1).
+ */
+interface FrameSink {
+    fun onFrame(left: FloatArray, right: FloatArray?, binHz: Float, waveform: FloatArray)
 }
 
 interface AudioSource {
@@ -26,7 +29,7 @@ interface AudioSource {
  * Captures what other apps are playing via AudioPlaybackCapture (Android 10+). Rebuilt to verify
  * itself instead of assuming:
  *  - Records 48 kHz stereo PCM16, the internal mix's native format (no conversion stage), and
- *    downmixes to mono for analysis.
+ *    analyses left and right separately (stereo visuals) plus a mono mix for the waveform.
  *  - Reports the device the recorder is actually routed to ([routeName]) and the audio source id,
  *    so diagnostics show whether it hears the internal playback mix or a microphone.
  *    [routedToMic] lets the service refuse a mic route instead of drawing room noise.
@@ -108,8 +111,11 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
         val stereoHop = hop * 2
         val chunk = ShortArray(fftSize * 4)
         val prev = ShortArray(stereoHop)
-        val ring = FloatArray(fftSize)
-        val fft = Fft(fftSize)
+        val ringL = FloatArray(fftSize)
+        val ringR = FloatArray(fftSize)
+        val mono = FloatArray(fftSize)
+        val fftL = Fft(fftSize)
+        val fftR = Fft(fftSize)
         val binHz = sampleRate.toFloat() / fftSize
         while (running) {
             var got = 0
@@ -124,27 +130,35 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
             System.arraycopy(chunk, 0, prev, 0, stereoHop)
             repeats = if (same) repeats + 1 else 0
             if (repeats >= 2) java.util.Arrays.fill(chunk, 0, got, 0.toShort())
-            push(ring, chunk, got)
+            push(ringL, ringR, chunk, got)
             while (running) { // drain backlog: only the newest audio matters
                 val n = rec.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
                 if (n < 0) return
                 if (n == 0) break
-                push(ring, chunk, n)
+                push(ringL, ringR, chunk, n)
             }
-            sink.onFrame(fft.magnitudes(ring), binHz, ring)
+            for (i in 0 until fftSize) mono[i] = (ringL[i] + ringR[i]) * 0.5f
+            sink.onFrame(fftL.magnitudes(ringL), fftR.magnitudes(ringR), binHz, mono)
         }
     }
 
-    /** Appends n interleaved stereo samples (downmixed) to the sliding mono window. */
-    private fun push(ring: FloatArray, src: ShortArray, n: Int) {
+    /** Appends n interleaved stereo samples to the sliding left/right windows (newest fftSize kept). */
+    private fun push(ringL: FloatArray, ringR: FloatArray, src: ShortArray, n: Int) {
         val frames = n / 2
         if (frames <= 0) return
         if (frames >= fftSize) {
             val base = (frames - fftSize) * 2
-            for (i in 0 until fftSize) ring[i] = (src[base + 2 * i] + src[base + 2 * i + 1]) / 65536f
+            for (i in 0 until fftSize) {
+                ringL[i] = src[base + 2 * i] / 32768f
+                ringR[i] = src[base + 2 * i + 1] / 32768f
+            }
         } else {
-            System.arraycopy(ring, frames, ring, 0, fftSize - frames)
-            for (i in 0 until frames) ring[fftSize - frames + i] = (src[2 * i] + src[2 * i + 1]) / 65536f
+            System.arraycopy(ringL, frames, ringL, 0, fftSize - frames)
+            System.arraycopy(ringR, frames, ringR, 0, fftSize - frames)
+            for (i in 0 until frames) {
+                ringL[fftSize - frames + i] = src[2 * i] / 32768f
+                ringR[fftSize - frames + i] = src[2 * i + 1] / 32768f
+            }
         }
     }
 
@@ -187,7 +201,7 @@ class GlobalVisualizerSource : AudioSource {
                         mags[k] = hypot(fft[2 * k].toFloat(), fft[2 * k + 1].toFloat()) / 128f
                     }
                     val binHz = samplingRate / 1000f / n // samplingRate is in milliHertz
-                    sink.onFrame(mags, binHz, wave)
+                    sink.onFrame(mags, null, binHz, wave)
                 }
             }, Visualizer.getMaxCaptureRate(), true, true)
             v.enabled = true

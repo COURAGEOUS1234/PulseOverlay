@@ -24,10 +24,15 @@ import kotlin.math.max
 class PulseNotificationListener : NotificationListenerService()
 
 object ArtPalette {
-    const val SIZE = 4
+    const val SIZE = 6     // gradient stops handed to the themes
+    private const val MIN_DISTINCT = 4
     private const val BUCKETS = 18 // 20° hue buckets
 
-    /** Returns exactly [SIZE] vivid colours sorted by hue, or a monochrome ramp for greyscale art. */
+    /**
+     * Returns exactly [SIZE] accent stops ordered by hue for smooth gradients: at least
+     * [MIN_DISTINCT] distinct accents. If the art has fewer distinct hues, neighbours are
+     * synthesised by shifting hue/brightness of the real ones. Greyscale art → silver ramp.
+     */
     fun extract(src: Bitmap): IntArray {
         val soft = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
         val small = Bitmap.createScaledBitmap(soft, 32, 32, true)
@@ -65,17 +70,36 @@ object ArtPalette {
             return IntArray(SIZE) { Color.HSVToColor(floatArrayOf(0f, 0f, (v + 0.12f * it).coerceAtMost(1f))) }
         }
 
-        val colors = picked.sorted().map { b ->
+        val base = picked.map { b ->
             val w = weight[b]
             val c = Color.rgb((sumR[b] / w).toInt(), (sumG[b] / w).toInt(), (sumB[b] / w).toInt())
             Color.colorToHSV(c, hsv)
-            hsv[1] = max(hsv[1], 0.55f) // keep it vivid against busy backgrounds
-            hsv[2] = max(hsv[2], 0.85f)
-            Color.HSVToColor(hsv)
+            floatArrayOf(hsv[0], max(hsv[1], 0.55f), max(hsv[2], 0.85f)) // vivid on busy backgrounds
+        }.toMutableList()
+        // Guarantee ≥ MIN_DISTINCT accents: derive analogous neighbours of the real ones.
+        var k = 0
+        while (base.size < MIN_DISTINCT) {
+            val src = base[k % base.size]
+            val step = if ((k / base.size) % 2 == 0) 28f else -28f
+            base += floatArrayOf((src[0] + step * (1 + k / (2 * base.size)) + 360f) % 360f,
+                (src[1] * 0.9f).coerceIn(0.45f, 1f), (src[2] - 0.08f * (k % 2)).coerceIn(0.75f, 1f))
+            k++
         }
-        // Resample to exactly SIZE stops so the overlay can lerp stop-by-stop between songs.
-        return IntArray(SIZE) { i -> colors[(i * colors.size) / SIZE] }
+        val colors = base.sortedBy { it[0] }.map { Color.HSVToColor(it) }
+        // Resample to exactly SIZE stops (interpolating) so themes can sweep stop-by-stop between songs.
+        return IntArray(SIZE) { i ->
+            val pos = i * (colors.size - 1f) / (SIZE - 1f)
+            val a = pos.toInt().coerceAtMost(colors.size - 1)
+            val b = (a + 1).coerceAtMost(colors.size - 1)
+            mix(colors[a], colors[b], pos - a)
+        }
     }
+
+    private fun mix(a: Int, b: Int, f: Float) = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt(),
+    )
 
     private fun circDist(a: Int, b: Int): Int {
         val d = kotlin.math.abs(a - b)

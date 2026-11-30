@@ -38,6 +38,23 @@ class VisualizerService : Service() {
     private var backdropFailed = false
     private var artWatcher: MediaArtWatcher? = null
     private var playWatcher: PlaybackStateWatcher? = null
+    private val appHandler = Handler(Looper.getMainLooper())
+    private var appWatchOn = false
+    private val appTick = object : Runnable {
+        override fun run() {
+            val hidden = prefs.hiddenApps
+            val fg = ForegroundApp.current(this@VisualizerService)
+            overlay?.hiddenByApp = fg != null && fg in hidden
+            appHandler.postDelayed(this, 700)
+        }
+    }
+
+    /** Poll the foreground app (needs Usage access) only when there are hide rules. */
+    private fun updateAppWatcher() {
+        val want = prefs.hiddenApps.isNotEmpty() && ForegroundApp.hasAccess(this)
+        if (want && !appWatchOn) { appWatchOn = true; appHandler.post(appTick) }
+        if (!want && appWatchOn) { appWatchOn = false; appHandler.removeCallbacks(appTick); overlay?.hiddenByApp = false }
+    }
     private var artHintShown = false
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() = stopSelf() // user revoked capture from the system UI
@@ -55,6 +72,12 @@ class VisualizerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_NEXT_STYLE) {
+            val all = VizStyle.entries
+            prefs.style = all[(prefs.style.ordinal + 1) % all.size] // listener applies it live
+            if (overlay == null) stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -143,6 +166,11 @@ class VisualizerService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
             title = "PulseOverlay"
+            // Ask for the panel's highest refresh rate (e.g. 120 Hz) so motion is as smooth as the screen.
+            val disp = getSystemService(android.hardware.display.DisplayManager::class.java)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            val modes = disp?.supportedModes ?: emptyArray()
+            preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 60f
         }
         overlay = view
         params = lp
@@ -157,6 +185,13 @@ class VisualizerService : Service() {
         view.sizeFraction = prefs.size
         view.monochrome = prefs.colorMode == ColorMode.WHITE
         view.diagnostics = prefs.diagnostics
+        view.stereo = prefs.stereo
+        view.glow = prefs.glow
+        view.edgeGlow = prefs.edgeGlow
+        view.sparkles = prefs.sparkles
+        view.bottomFade = prefs.bottomFade
+        processor.balance = prefs.balance
+        updateAppWatcher()
         view.response = prefs.response
         view.syncDelayMs = prefs.syncDelayMs
         processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight
@@ -239,6 +274,8 @@ class VisualizerService : Service() {
             .setContentText(if (capture) "Playback capture" else "Global Visualizer")
             .setOngoing(true)
             .setContentIntent(openPi)
+            .addAction(Notification.Action.Builder(null, "Next theme", PendingIntent.getService(
+                this, 2, Intent(this, VisualizerService::class.java).setAction(ACTION_NEXT_STYLE), flags)).build())
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .build()
     }
@@ -266,6 +303,7 @@ class VisualizerService : Service() {
         running = false
         teardownAudio()
         prefs.unlisten(prefListener)
+        appHandler.removeCallbacks(appTick)
         playWatcher?.stop()
         playWatcher = null
         artWatcher?.stop()
@@ -279,6 +317,7 @@ class VisualizerService : Service() {
         private const val CHANNEL_ID = "pulse"
         private const val NOTIF_ID = 1
         private const val ACTION_STOP = "com.pulse.overlay.STOP"
+        private const val ACTION_NEXT_STYLE = "com.pulse.overlay.NEXT_STYLE"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
 
@@ -295,6 +334,10 @@ class VisualizerService : Service() {
 
         fun startVisualizer(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, VisualizerService::class.java))
+        }
+
+        fun nextStyle(ctx: Context) {
+            ctx.startService(Intent(ctx, VisualizerService::class.java).setAction(ACTION_NEXT_STYLE))
         }
 
         fun stop(ctx: Context) {

@@ -61,6 +61,8 @@ class ObsidianRenderer(private val density: Float) {
     private var time = 0f
     private var scroll = 0f
     private var lastBeat = 0f
+    private var lastSnare = 0f
+    private var lastHat = 0f
     private var rng = 0x2545F491
 
     private val dx = FloatArray(MAX_DROPS)
@@ -81,6 +83,7 @@ class ObsidianRenderer(private val density: Float) {
 
     fun draw(
         canvas: Canvas, w: Int, h: Int, dt: Float, bands: FloatArray, level: Float, beat: Float,
+        snare: Float, hat: Float,
         sizeFraction: Float, palette: IntArray?, mono: Boolean, set: ObsidianSettings,
     ) {
         if (w == 0 || h == 0 || bands.isEmpty()) return
@@ -103,6 +106,15 @@ class ObsidianRenderer(private val density: Float) {
             val count = ((4 + level * 12f) * set.droplets).toInt()
             repeat(count) { spawn(wf, surface, maxH, bands, g, big = true) }
         }
+        // Snare → a medium splash; hi-hat → a fine spray.
+        if (snare > 0.9f && lastSnare <= 0.9f && set.droplets > 0f) {
+            repeat((3 * set.droplets).toInt().coerceAtLeast(1)) { spawn(wf, surface, maxH * 0.6f, bands, g, big = true) }
+        }
+        if (hat > 0.9f && lastHat <= 0.9f && set.droplets > 0f) {
+            repeat((2 * set.droplets).toInt().coerceAtLeast(1)) { spawn(wf, surface, maxH * 0.5f, bands, g, big = false) }
+        }
+        lastSnare = snare
+        lastHat = hat
         if (set.droplets > 0f && rand() < dt * 10f * level * level * set.droplets) {
             spawn(wf, surface, maxH, bands, g, big = false)
         }
@@ -161,10 +173,11 @@ class ObsidianRenderer(private val density: Float) {
         shader.setFloatUniform("nebAmt", set.nebula)
         shader.setFloatUniform("shadowOff", 5f * density)
         val p = (palette ?: DEFAULT_PAL).sortedBy { lum(it) }
+        val last = p.size - 1
         shader.setColorUniform("c0", p[0])
-        shader.setColorUniform("c1", p[1 % p.size])
-        shader.setColorUniform("c2", p[2 % p.size])
-        shader.setColorUniform("c3", p[3 % p.size])
+        shader.setColorUniform("c1", p[last / 3])
+        shader.setColorUniform("c2", p[2 * last / 3])
+        shader.setColorUniform("c3", p[last])
         node.setRenderEffect(
             RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(shader, "content"),

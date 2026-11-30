@@ -9,19 +9,33 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Turns raw FFT frames into log-spaced, auto-gained, smoothed bands in 0..1.
+ * Turns raw FFT frames into log-spaced, auto-gained, smoothed bands in 0..1, per stereo channel.
  * Written from the audio thread, read from the UI thread via volatile array swaps.
+ *
+ * - Stereo: [bandsL]/[bandsR] share one auto-gain so loudness stays comparable; [bands] is their mean.
+ * - Shape: 3-tap smoothing across neighbouring bands (one coherent form, not jagged spikes), and
+ *   adaptive balance that nudges each band toward the overall average over a few seconds so treble
+ *   isn't dwarfed by bass (strength = [balance]).
+ * - Drums: three onset envelopes from separate regions: kick (< 150 Hz) → [beat],
+ *   snare (1.5–4 kHz) → [snare], hi-hats (7–16 kHz) → [hat]. Each jumps to 1 on a hit and decays.
  */
 class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
 
     @Volatile var bands: FloatArray = FloatArray(bandCount)
         private set
-
+    @Volatile var bandsL: FloatArray = FloatArray(bandCount)
+        private set
+    @Volatile var bandsR: FloatArray = FloatArray(bandCount)
+        private set
     @Volatile var wave: FloatArray = FloatArray(WAVE_POINTS)
         private set
 
-    /** 0..1 envelope that jumps to 1 on a detected bass hit and decays over ~0.2 s. */
+    /** Kick-drum envelope (0..1). Kept as `beat` because every theme already uses it. */
     @Volatile var beat = 0f
+        private set
+    @Volatile var snare = 0f
+        private set
+    @Volatile var hat = 0f
         private set
 
     /** Mean band level 0..1. */
@@ -31,34 +45,31 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     /** How fast bands fall after a peak (units/s). Higher = snappier, tighter to the audio. */
     @Volatile var decayPerSec = 3f
 
-    /**
-     * Absolute silence gate (linear magnitude, before any gain or tilt). Below it the frame is
-     * treated as silence, so the auto-gain can never amplify a paused player's residual noise
-     * or the Visualizer's 8-bit rounding into moving bars. Set per source by the service.
-     */
-    @Volatile var gate = 0.0016f // ≈ −56 dBFS
+    /** Absolute silence gate (linear magnitude, before any gain). Set per source by the service. */
+    @Volatile var gate = 0.000056f
 
-    // ---- diagnostics (read by the overlay's debug readout)
-    @Volatile var diagPeakDb = -200f   // loudest FFT bin this frame, dBFS, before gain/tilt
+    /** 0 = raw spectrum, 1 = strongly equalised toward the average shape. */
+    @Volatile var balance = 0.6f
+
+    // ---- diagnostics
+    @Volatile var diagPeakDb = -200f
     @Volatile var diagGated = false
-    @Volatile var diagGainFloorDb = 0f  // current auto-gain bottom (dB)
-    @Volatile var diagFrames = 0L       // total frames received
+    @Volatile var diagGainFloorDb = 0f
+    @Volatile var diagFrames = 0L
 
-    /** When the last audio frame arrived. Playback capture delivers nothing while all apps are
-     *  paused, so the view uses this to detect silence instead of freezing on the last frame. */
     @Volatile var lastFrameNanos = 0L
         private set
 
-    private var bassAvg = 0f
-    private var lastBeatNanos = 0L
-    private val bassBands: Int
-
-    private val smooth = FloatArray(bandCount)
-    private val raw = FloatArray(bandCount)
+    private val smoothL = FloatArray(bandCount)
+    private val smoothR = FloatArray(bandCount)
+    private val rawL = FloatArray(bandCount)
+    private val rawR = FloatArray(bandCount)
+    private val tmp = FloatArray(bandCount)
+    private val vMono = FloatArray(bandCount)
+    private val meanDb = FloatArray(bandCount) { -60f }
     private var peakDb = PEAK_FLOOR_DB
     private var lastNanos = 0L
 
-    // Band edges and per-band treble tilt, precomputed.
     private val edges = FloatArray(bandCount + 1) {
         MIN_HZ * (MAX_HZ / MIN_HZ).pow(it.toFloat() / bandCount)
     }
@@ -66,38 +77,71 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         val centre = sqrt(edges[it] * edges[it + 1])
         TILT_DB_PER_OCTAVE * log2(centre / MIN_HZ)
     }
+    private val kickRange = region(0f, 150f)
+    private val snareRange = region(1500f, 4000f)
+    private val hatRange = region(7000f, 16000f)
 
-    init {
-        bassBands = (0 until bandCount).count { edges[it + 1] <= BASS_HZ }.coerceAtLeast(1)
+    private val kick = Onset(jump = 0.12f, min = 0.3f, gapNs = 150_000_000L, avgSec = 0.45f, decaySec = 0.18f)
+    private val snareOn = Onset(jump = 0.14f, min = 0.35f, gapNs = 120_000_000L, avgSec = 0.35f, decaySec = 0.14f)
+    private val hatOn = Onset(jump = 0.10f, min = 0.25f, gapNs = 60_000_000L, avgSec = 0.25f, decaySec = 0.09f)
+
+    private fun region(lo: Float, hi: Float): IntRange {
+        val a = (0 until bandCount).firstOrNull { edges[it + 1] > lo } ?: 0
+        val b = (0 until bandCount).lastOrNull { edges[it] < hi } ?: (bandCount - 1)
+        return a..max(a, b)
     }
 
-    override fun onFrame(magnitudes: FloatArray, binHz: Float, waveform: FloatArray) {
+    private class Onset(val jump: Float, val min: Float, val gapNs: Long, val avgSec: Float, val decaySec: Float) {
+        var avg = 0f
+        var env = 0f
+        var last = 0L
+        fun update(x: Float, dt: Float, now: Long): Float {
+            env *= exp(-dt / decaySec)
+            if (x - avg > jump && x > min && now - last > gapNs) { env = 1f; last = now }
+            avg += (x - avg) * (1f - exp(-dt / avgSec))
+            return env
+        }
+    }
+
+    override fun onFrame(left: FloatArray, right: FloatArray?, binHz: Float, waveform: FloatArray) {
         val now = SystemClock.elapsedRealtimeNanos()
         lastFrameNanos = now
         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1e9f).coerceIn(0.001f, 0.2f)
         lastNanos = now
 
-        val maxBin = magnitudes.size - 1
+        val maxBin = left.size - 1
         if (maxBin < 1 || binHz <= 0f) return
+        val r = right ?: left
         var rawMax = 0f
-        for (k in 1..maxBin) rawMax = max(rawMax, magnitudes[k])
+        for (k in 1..maxBin) rawMax = max(rawMax, max(left[k], r[k]))
         val silent = rawMax < gate
         diagPeakDb = 20f * log10(rawMax + 1e-9f)
         diagGated = silent
         diagFrames++
-        var frameMax = -120f
-        for (b in 0 until bandCount) {
-            if (silent) { raw[b] = -200f; continue }
-            val lo = (edges[b] / binHz).toInt().coerceIn(1, maxBin)
-            val hi = (edges[b + 1] / binHz).toInt().coerceIn(lo, maxBin)
-            var m = 0f
-            for (k in lo..hi) m = max(m, magnitudes[k])
-            val db = 20f * log10(m + 1e-7f) + tilt[b]
-            raw[b] = db
-            frameMax = max(frameMax, db)
+
+        bandDb(left, binHz, maxBin, rawL, silent)
+        bandDb(r, binHz, maxBin, rawR, silent)
+        smoothAcross(rawL)
+        smoothAcross(rawR)
+
+        // Adaptive balance: learn each band's typical level, pull it toward the overall average.
+        if (!silent) {
+            val k = 1f - exp(-dt / BALANCE_SEC)
+            var all = 0f
+            for (b in 0 until bandCount) {
+                meanDb[b] += ((rawL[b] + rawR[b]) * 0.5f - meanDb[b]) * k
+                all += meanDb[b]
+            }
+            all /= bandCount
+            for (b in 0 until bandCount) {
+                val adj = balance * 0.6f * (meanDb[b] - all)
+                rawL[b] -= adj
+                rawR[b] -= adj
+            }
         }
 
-        // Auto-gain: follow loud peaks instantly, release slowly; never below the floor so silence stays dark.
+        var frameMax = -120f
+        for (b in 0 until bandCount) frameMax = max(frameMax, max(rawL[b], rawR[b]))
         peakDb = max(frameMax, peakDb - PEAK_RELEASE_DB_PER_SEC * dt).coerceAtLeast(PEAK_FLOOR_DB)
         val bottom = peakDb - RANGE_DB
         diagGainFloorDb = bottom
@@ -105,24 +149,21 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         val attack = 1f - exp(-dt / ATTACK_SEC)
         val decay = decayPerSec * dt
         for (b in 0 until bandCount) {
-            val v = ((raw[b] - bottom) / RANGE_DB).coerceIn(0f, 1f)
-            val s = smooth[b]
-            smooth[b] = if (v > s) s + (v - s) * attack else max(v, s - decay)
+            val vl = ((rawL[b] - bottom) / RANGE_DB).coerceIn(0f, 1f)
+            val vr = ((rawR[b] - bottom) / RANGE_DB).coerceIn(0f, 1f)
+            vMono[b] = (vl + vr) * 0.5f
+            smoothL[b] = if (vl > smoothL[b]) smoothL[b] + (vl - smoothL[b]) * attack else max(vl, smoothL[b] - decay)
+            smoothR[b] = if (vr > smoothR[b]) smoothR[b] + (vr - smoothR[b]) * attack else max(vr, smoothR[b] - decay)
         }
-        bands = smooth.copyOf()
+        bandsL = smoothL.copyOf()
+        bandsR = smoothR.copyOf()
+        bands = FloatArray(bandCount) { (smoothL[it] + smoothR[it]) * 0.5f }
 
-        // Beat: bass jumps clearly above its own recent average (spectral-flux style onset).
-        var bass = 0f
-        for (b in 0 until bassBands) bass += smooth[b]
-        bass /= bassBands
-        bassAvg += (bass - bassAvg) * (1f - exp(-dt / BASS_AVG_SEC))
-        var env = beat * exp(-dt / BEAT_DECAY_SEC)
-        if (bass - bassAvg > BEAT_JUMP && bass > 0.3f && now - lastBeatNanos > BEAT_GAP_NANOS) {
-            env = 1f
-            lastBeatNanos = now
-        }
-        beat = env
-        level = smooth.average().toFloat()
+        // Drums use the unsmoothed level for sharp transients.
+        beat = kick.update(mean(vMono, kickRange), dt, now)
+        snare = snareOn.update(mean(vMono, snareRange), dt, now)
+        hat = hatOn.update(mean(vMono, hatRange), dt, now)
+        level = bands.average().toFloat()
 
         if (waveform.isNotEmpty()) {
             val step = waveform.size.toFloat() / WAVE_POINTS
@@ -130,19 +171,42 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         }
     }
 
+    private fun bandDb(m: FloatArray, binHz: Float, maxBin: Int, out: FloatArray, silent: Boolean) {
+        for (b in 0 until bandCount) {
+            if (silent) { out[b] = -200f; continue }
+            val lo = (edges[b] / binHz).toInt().coerceIn(1, maxBin)
+            val hi = (edges[b + 1] / binHz).toInt().coerceIn(lo, maxBin)
+            var v = 0f
+            for (k in lo..hi) v = max(v, m[k])
+            out[b] = 20f * log10(v + 1e-7f) + tilt[b]
+        }
+    }
+
+    /** [0.25, 0.5, 0.25] across neighbouring bands. */
+    private fun smoothAcross(a: FloatArray) {
+        for (b in 0 until bandCount) {
+            val l = a[max(0, b - 1)]
+            val r = a[minOf(bandCount - 1, b + 1)]
+            tmp[b] = 0.25f * l + 0.5f * a[b] + 0.25f * r
+        }
+        tmp.copyInto(a)
+    }
+
+    private fun mean(a: FloatArray, r: IntRange): Float {
+        var s = 0f
+        for (i in r) s += a[i]
+        return s / (r.last - r.first + 1)
+    }
+
     companion object {
         const val WAVE_POINTS = 128
-        private const val BASS_HZ = 160f
-        private const val BASS_AVG_SEC = 0.45f
-        private const val BEAT_DECAY_SEC = 0.18f
-        private const val BEAT_JUMP = 0.12f
-        private const val BEAT_GAP_NANOS = 150_000_000L
         private const val MIN_HZ = 40f
         private const val MAX_HZ = 16_000f
         private const val RANGE_DB = 42f
-        private const val PEAK_FLOOR_DB = -66f // quiet recordings still reach full scale
+        private const val PEAK_FLOOR_DB = -66f
         private const val PEAK_RELEASE_DB_PER_SEC = 6f
         private const val TILT_DB_PER_OCTAVE = 3f
         private const val ATTACK_SEC = 0.025f
+        private const val BALANCE_SEC = 4f
     }
 }

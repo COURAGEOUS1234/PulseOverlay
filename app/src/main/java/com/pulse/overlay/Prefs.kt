@@ -84,6 +84,29 @@ class Prefs(context: Context) {
         get() = sp.getInt("sync_delay", 0).coerceIn(0, 500)
         set(v) = sp.edit().putInt("sync_delay", v.coerceIn(0, 500)).apply()
 
+    // ---- Immersion
+    var stereo: Boolean
+        get() = sp.getBoolean("stereo", true)
+        set(v) = sp.edit().putBoolean("stereo", v).apply()
+    var glow: Float
+        get() = sp.getFloat("glow", 0.6f)
+        set(v) = sp.edit().putFloat("glow", v).apply()
+    var edgeGlow: Float
+        get() = sp.getFloat("edge_glow", 0.5f)
+        set(v) = sp.edit().putFloat("edge_glow", v).apply()
+    var sparkles: Boolean
+        get() = sp.getBoolean("sparkles", true)
+        set(v) = sp.edit().putBoolean("sparkles", v).apply()
+    var bottomFade: Boolean
+        get() = sp.getBoolean("bottom_fade", true)
+        set(v) = sp.edit().putBoolean("bottom_fade", v).apply()
+    var balance: Float
+        get() = sp.getFloat("balance", 0.6f)
+        set(v) = sp.edit().putFloat("balance", v).apply()
+    var hiddenApps: Set<String>
+        get() = sp.getStringSet("hidden_apps", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("hidden_apps", v).apply()
+
     var diagnostics: Boolean
         get() = sp.getBoolean("diag", false)
         set(v) = sp.edit().putBoolean("diag", v).apply()
