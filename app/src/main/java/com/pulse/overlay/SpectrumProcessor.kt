@@ -38,6 +38,12 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
      */
     @Volatile var gate = 0.0016f // ≈ −56 dBFS
 
+    // ---- diagnostics (read by the overlay's debug readout)
+    @Volatile var diagPeakDb = -200f   // loudest FFT bin this frame, dBFS, before gain/tilt
+    @Volatile var diagGated = false
+    @Volatile var diagGainFloorDb = 0f  // current auto-gain bottom (dB)
+    @Volatile var diagFrames = 0L       // total frames received
+
     /** When the last audio frame arrived. Playback capture delivers nothing while all apps are
      *  paused, so the view uses this to detect silence instead of freezing on the last frame. */
     @Volatile var lastFrameNanos = 0L
@@ -76,6 +82,9 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         var rawMax = 0f
         for (k in 1..maxBin) rawMax = max(rawMax, magnitudes[k])
         val silent = rawMax < gate
+        diagPeakDb = 20f * log10(rawMax + 1e-9f)
+        diagGated = silent
+        diagFrames++
         var frameMax = -120f
         for (b in 0 until bandCount) {
             if (silent) { raw[b] = -200f; continue }
@@ -91,6 +100,7 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
         // Auto-gain: follow loud peaks instantly, release slowly; never below the floor so silence stays dark.
         peakDb = max(frameMax, peakDb - PEAK_RELEASE_DB_PER_SEC * dt).coerceAtLeast(PEAK_FLOOR_DB)
         val bottom = peakDb - RANGE_DB
+        diagGainFloorDb = bottom
 
         val attack = 1f - exp(-dt / ATTACK_SEC)
         val decay = decayPerSec * dt

@@ -84,6 +84,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("sync_delay", 0).coerceIn(0, 500)
         set(v) = sp.edit().putInt("sync_delay", v.coerceIn(0, 500)).apply()
 
+    var diagnostics: Boolean
+        get() = sp.getBoolean("diag", false)
+        set(v) = sp.edit().putBoolean("diag", v).apply()
+
     // ---- Liquid obsidian
     fun obs(key: String, def: Float) = sp.getFloat("obs_$key", def)
     fun setObs(key: String, v: Float) = sp.edit().putFloat("obs_$key", v).apply()

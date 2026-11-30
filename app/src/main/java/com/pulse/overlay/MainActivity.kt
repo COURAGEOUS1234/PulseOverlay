@@ -133,6 +133,12 @@ class MainActivity : Activity() {
         root.addView(header("Size"))
         root.addView(slider(0.1f, 0.7f, prefs.size) { prefs.size = it })
 
+        root.addView(android.widget.CheckBox(this).apply {
+            text = "Show diagnostics on the overlay"
+            isChecked = prefs.diagnostics
+            setOnCheckedChangeListener { _, on -> prefs.diagnostics = on }
+        })
+
         root.addView(header("Motion (all themes)"))
         root.addView(label("Response: smooth ← → tight to the beat"))
         root.addView(slider(0f, 1f, prefs.response) { prefs.response = it })

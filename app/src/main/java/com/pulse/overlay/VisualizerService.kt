@@ -98,6 +98,7 @@ class VisualizerService : Service() {
         // Capture is 16-bit (real silence ≈ −90 dB+); the Visualizer is 8-bit, so its rounding
         // noise alone reaches ≈ −42 dB and needs a higher gate.
         processor.gate = if (src is PlaybackCaptureSource) 0.0016f else 0.03f
+        overlay?.diagSource = if (src is PlaybackCaptureSource) "capture" else "visualizer"
         try {
             src.start(processor)
             source = src
@@ -140,6 +141,7 @@ class VisualizerService : Service() {
         view.style = prefs.style
         view.sizeFraction = prefs.size
         view.monochrome = prefs.colorMode == ColorMode.WHITE
+        view.diagnostics = prefs.diagnostics
         view.response = prefs.response
         view.syncDelayMs = prefs.syncDelayMs
         processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight

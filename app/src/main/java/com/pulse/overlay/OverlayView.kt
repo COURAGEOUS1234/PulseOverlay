@@ -35,6 +35,20 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     var style: VizStyle = VizStyle.BARS
     var sizeFraction: Float = 0.3f
 
+    /** Debug readout of what the audio pipeline is receiving. */
+    var diagnostics = false
+    var diagSource = ""
+    private val diagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 13f * resources.displayMetrics.density
+        typeface = android.graphics.Typeface.MONOSPACE
+        setShadowLayer(4f, 0f, 0f, Color.BLACK)
+    }
+    private var diagLastFrames = 0L
+    private var diagLastT = 0L
+    private var diagFps = 0f
+    private var drawFps = 0f
+
     /** Plain-white colour mode. */
     var monochrome = false
 
@@ -135,7 +149,30 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
                 salt.draw(canvas, ::colorAt, monochrome)
             }
         }
+        if (diagnostics) drawDiagnostics(canvas, dt)
         postInvalidateOnAnimation()
+    }
+
+    private fun drawDiagnostics(canvas: Canvas, dt: Float) {
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
+        if (now - diagLastT > 1_000_000_000L) {
+            diagFps = (processor.diagFrames - diagLastFrames) * 1e9f / max(1L, now - diagLastT)
+            diagLastFrames = processor.diagFrames
+            diagLastT = now
+        }
+        drawFps += ((if (dt > 0f) 1f / dt else 0f) - drawFps) * 0.05f
+        val ageMs = (now - processor.lastFrameNanos) / 1_000_000L
+        var maxBand = 0f
+        for (v in shown) maxBand = max(maxBand, v)
+        val lines = listOf(
+            "PULSE DIAG  v${BuildInfo.version(context)}  src=$diagSource",
+            "audio frames/s ${"%.0f".format(diagFps)}   last frame ${ageMs} ms ago",
+            "input peak ${"%.1f".format(processor.diagPeakDb)} dBFS   gate ${"%.1f".format(20f * kotlin.math.log10(processor.gate))} dB   ${if (processor.diagGated) "GATED(silent)" else "open"}",
+            "gain floor ${"%.1f".format(processor.diagGainFloorDb)} dB   level ${"%.2f".format(levelNow)}   beat ${"%.2f".format(beatNow)}",
+            "max band ${"%.2f".format(maxBand)}   draw ${"%.0f".format(drawFps)} fps   style=$style",
+        )
+        var y = 60f * density
+        for (l in lines) { canvas.drawText(l, 12f * density, y, diagPaint); y += diagPaint.textSize * 1.35f }
     }
 
     // ---------------------------------------------------------------- colour
