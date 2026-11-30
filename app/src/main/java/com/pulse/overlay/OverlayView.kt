@@ -40,6 +40,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     val salt = SaltSim(resources.displayMetrics.density)
     private var obsidian: ObsidianRenderer? = null
+    private var obsidianFailed = false
 
     /** Album-art palette ([ArtPalette.SIZE] stops) or null for the shifting rainbow. */
     @Volatile var albumPalette: IntArray? = null
@@ -307,7 +308,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     // ---------------------------------------------------------------- liquid obsidian
 
     private fun drawObsidian(canvas: Canvas, dt: Float) {
-        if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated) {
+        if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated || obsidianFailed) {
             drawMatter(canvas, dt) // AGSL needs Android 13+
             return
         }
@@ -316,11 +317,18 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     @TargetApi(33)
     private fun drawObsidian33(canvas: Canvas, dt: Float) {
-        val r = obsidian ?: ObsidianRenderer(density).also { obsidian = it }
-        r.draw(
-            canvas, width, height, dt, shown, processor.level, processor.beat, sizeFraction,
-            if (palActive && !monochrome) pal.copyOf() else null, monochrome,
-        )
+        try {
+            val r = obsidian ?: ObsidianRenderer(density).also { obsidian = it }
+            r.draw(
+                canvas, width, height, dt, shown, processor.level, processor.beat, sizeFraction,
+                if (palActive && !monochrome) pal.copyOf() else null, monochrome,
+            )
+        } catch (e: RuntimeException) {
+            // AGSL compiles on-device; if this GPU/driver rejects it, degrade instead of crashing.
+            obsidianFailed = true
+            android.util.Log.e("PulseOverlay", "Liquid obsidian shader failed", e)
+            android.widget.Toast.makeText(context, "Liquid obsidian isn't supported on this device: showing Morphing matter", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---------------------------------------------------------------- morphing matter
