@@ -37,6 +37,7 @@ class VisualizerService : Service() {
     private var backdrop: ScreenBackdrop? = null
     private var backdropFailed = false
     private var artWatcher: MediaArtWatcher? = null
+    private var playWatcher: PlaybackStateWatcher? = null
     private var artHintShown = false
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() = stopSelf() // user revoked capture from the system UI
@@ -99,6 +100,11 @@ class VisualizerService : Service() {
         // noise alone reaches ≈ −42 dB and needs a higher gate.
         processor.gate = if (src is PlaybackCaptureSource) 0.0016f else 0.03f
         overlay?.diagSource = if (src is PlaybackCaptureSource) "capture" else "visualizer"
+        overlay?.captureSource = src as? PlaybackCaptureSource
+        if (playWatcher == null) {
+            val pw = PlaybackStateWatcher(this)
+            if (pw.start()) { playWatcher = pw; overlay?.playState = pw }
+        }
         try {
             src.start(processor)
             source = src
@@ -251,6 +257,8 @@ class VisualizerService : Service() {
         running = false
         teardownAudio()
         prefs.unlisten(prefListener)
+        playWatcher?.stop()
+        playWatcher = null
         artWatcher?.stop()
         artWatcher = null
         overlay?.let { if (it.isAttachedToWindow) windowManager.removeView(it) }

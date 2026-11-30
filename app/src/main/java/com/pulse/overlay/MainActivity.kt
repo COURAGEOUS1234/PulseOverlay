@@ -133,6 +133,10 @@ class MainActivity : Activity() {
         root.addView(header("Size"))
         root.addView(slider(0.1f, 0.7f, prefs.size) { prefs.size = it })
 
+        root.addView(Button(this).apply {
+            text = "Enable instant pause detection (notification access)"
+            setOnClickListener { ensureNotificationAccess() }
+        })
         root.addView(android.widget.CheckBox(this).apply {
             text = "Show diagnostics on the overlay"
             isChecked = prefs.diagnostics

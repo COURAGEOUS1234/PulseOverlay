@@ -190,3 +190,71 @@ class MediaArtWatcher(
                 .isNotificationListenerAccessGranted(ComponentName(context, PulseNotificationListener::class.java))
     }
 }
+
+/**
+ * Tracks whether ANY media session reports PLAYING. Used to silence the visuals the moment the
+ * player pauses, even if the capture stream keeps delivering audio (stale or from elsewhere).
+ * Needs the same notification-listener access as album colours; [playing] stays null without it.
+ */
+class PlaybackStateWatcher(private val context: Context) {
+    @Volatile var playing: Boolean? = null
+        private set
+    @Volatile var summary: String = "no access"
+        private set
+
+    private val msm = context.getSystemService(MediaSessionManager::class.java)
+    private val component = ComponentName(context, PulseNotificationListener::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val watched = mutableListOf<Pair<MediaController, MediaController.Callback>>()
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { watch(it) }
+
+    fun start(): Boolean {
+        if (!MediaArtWatcher.isAccessGranted(context)) return false
+        return try {
+            msm.addOnActiveSessionsChangedListener(sessionsListener, component, main)
+            watch(msm.getActiveSessions(component))
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
+    fun stop() {
+        runCatching { msm.removeOnActiveSessionsChangedListener(sessionsListener) }
+        unwatch()
+        playing = null
+    }
+
+    private fun watch(list: List<MediaController>?) {
+        unwatch()
+        list.orEmpty().forEach { c ->
+            val cb = object : MediaController.Callback() {
+                override fun onPlaybackStateChanged(state: PlaybackState?) = recompute()
+                override fun onSessionDestroyed() = recompute()
+            }
+            c.registerCallback(cb, main)
+            watched += c to cb
+        }
+        recompute()
+    }
+
+    private fun unwatch() {
+        watched.forEach { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
+        watched.clear()
+    }
+
+    private fun recompute() {
+        val states = watched.map { (c, _) -> c.packageName.substringAfterLast('.') + ":" + stateName(c.playbackState?.state) }
+        playing = watched.any { (c, _) -> c.playbackState?.state == PlaybackState.STATE_PLAYING }
+        summary = if (states.isEmpty()) "no sessions" else states.joinToString(" ")
+    }
+
+    private fun stateName(s: Int?) = when (s) {
+        PlaybackState.STATE_PLAYING -> "PLAY"
+        PlaybackState.STATE_PAUSED -> "pause"
+        PlaybackState.STATE_STOPPED -> "stop"
+        PlaybackState.STATE_BUFFERING -> "buf"
+        null -> "?"
+        else -> s.toString()
+    }
+}

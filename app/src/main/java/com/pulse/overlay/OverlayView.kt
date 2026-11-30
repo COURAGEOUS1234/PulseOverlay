@@ -38,6 +38,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     /** Debug readout of what the audio pipeline is receiving. */
     var diagnostics = false
     var diagSource = ""
+    /** Media-session play state: true/false, or null when unknown (no notification access). */
+    var playState: PlaybackStateWatcher? = null
+    var captureSource: PlaybackCaptureSource? = null
+    private var notPlayingSince = 0L
     private val diagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 13f * resources.displayMetrics.density
@@ -110,7 +114,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         var target = processor.bands
         beatNow = processor.beat
         levelNow = processor.level
-        val stale = android.os.SystemClock.elapsedRealtimeNanos() - processor.lastFrameNanos > STALE_NANOS
+        val nowN = android.os.SystemClock.elapsedRealtimeNanos()
+        // If the player itself says nothing is playing, trust it over the audio stream.
+        val sessionSilent = if (playState?.playing == false) {
+            if (notPlayingSince == 0L) notPlayingSince = nowN
+            nowN - notPlayingSince > PAUSE_GRACE_NANOS
+        } else { notPlayingSince = 0L; false }
+        val stale = sessionSilent || nowN - processor.lastFrameNanos > STALE_NANOS
         if (stale) { // no audio arriving (everything paused): fall to silence, don't freeze
             if (silent.size != target.size) silent = FloatArray(target.size)
             target = silent; beatNow = 0f; levelNow = 0f
@@ -153,6 +163,21 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         postInvalidateOnAnimation()
     }
 
+    private fun activePlayers(): String = runCatching {
+        val am = context.getSystemService(android.media.AudioManager::class.java)
+        val cfgs = am.activePlaybackConfigurations
+        if (cfgs.isEmpty()) "none" else cfgs.joinToString(",") { usageName(it.audioAttributes.usage) } + " (${cfgs.size})"
+    }.getOrDefault("?")
+
+    private fun usageName(u: Int) = when (u) {
+        android.media.AudioAttributes.USAGE_MEDIA -> "media"
+        android.media.AudioAttributes.USAGE_GAME -> "game"
+        android.media.AudioAttributes.USAGE_NOTIFICATION -> "notif"
+        android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION -> "ui"
+        android.media.AudioAttributes.USAGE_UNKNOWN -> "unknown"
+        else -> "u$u"
+    }
+
     private fun drawDiagnostics(canvas: Canvas, dt: Float) {
         val now = android.os.SystemClock.elapsedRealtimeNanos()
         if (now - diagLastT > 1_000_000_000L) {
@@ -170,6 +195,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             "input peak ${"%.1f".format(processor.diagPeakDb)} dBFS   gate ${"%.1f".format(20f * kotlin.math.log10(processor.gate))} dB   ${if (processor.diagGated) "GATED(silent)" else "open"}",
             "gain floor ${"%.1f".format(processor.diagGainFloorDb)} dB   level ${"%.2f".format(levelNow)}   beat ${"%.2f".format(beatNow)}",
             "max band ${"%.2f".format(maxBand)}   draw ${"%.0f".format(drawFps)} fps   style=$style",
+            "media: ${playState?.let { w -> (when (w.playing) { true -> "PLAYING"; false -> "NOT PLAYING"; null -> "unknown" }) + "  [" + w.summary + "]" } ?: "no notification access"}",
+            "players: ${activePlayers()}   repeated chunks ${captureSource?.repeats ?: 0}",
         )
         var y = 60f * density
         for (l in lines) { canvas.drawText(l, 12f * density, y, diagPaint); y += diagPaint.textSize * 1.35f }
@@ -515,6 +542,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     companion object {
         private const val STALE_NANOS = 120_000_000L
+        private const val PAUSE_GRACE_NANOS = 80_000_000L
         private const val GLASS_BARS = 20
         private const val MATTER_BLOBS = 18
         private const val PORES = 28

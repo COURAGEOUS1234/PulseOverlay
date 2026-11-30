@@ -32,6 +32,9 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
     private val hop = 512 // ≈10.7 ms of new audio per frame → ~94 analysis frames/s
 
     @Volatile private var running = false
+    /** Consecutive reads that were byte-identical to the previous one (a stuck/stale stream). */
+    @Volatile var repeats = 0
+        private set
     private var record: AudioRecord? = null
     private var thread: Thread? = null
 
@@ -74,6 +77,7 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
     private fun loop(rec: AudioRecord, sink: FrameSink) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
         val chunk = ShortArray(fftSize * 2)
+        val prev = ShortArray(hop)
         val ring = FloatArray(fftSize)
         val fft = Fft(fftSize)
         val binHz = sampleRate.toFloat() / fftSize
@@ -85,6 +89,11 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
                 got += n
             }
             if (!running) return
+            var same = true
+            for (i in 0 until hop) if (chunk[i] != prev[i]) { same = false; break }
+            System.arraycopy(chunk, 0, prev, 0, hop)
+            repeats = if (same) repeats + 1 else 0
+            if (repeats >= 2) java.util.Arrays.fill(chunk, 0, got, 0.toShort()) // stale → silence
             push(ring, chunk, got)
             while (running) { // drain backlog
                 val n = rec.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
