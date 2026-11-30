@@ -98,7 +98,10 @@ class VisualizerService : Service() {
 
         // Capture is 16-bit (real silence ≈ −90 dB+); the Visualizer is 8-bit, so its rounding
         // noise alone reaches ≈ −42 dB and needs a higher gate.
-        processor.gate = if (src is PlaybackCaptureSource) 0.0016f else 0.03f
+        // Pause/silence comes from the player state now, so the capture gate only needs to reject
+        // true digital silence (≈ −85 dBFS); quiet classical passages stay visible.
+        // The Visualizer is 8-bit: its rounding noise alone reaches ≈ −42 dB.
+        processor.gate = if (src is PlaybackCaptureSource) 0.000056f else 0.03f
         overlay?.diagSource = if (src is PlaybackCaptureSource) "capture" else "visualizer"
         overlay?.captureSource = src as? PlaybackCaptureSource
         if (playWatcher == null) {
