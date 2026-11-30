@@ -15,6 +15,7 @@ enum class VizStyle(val label: String) {
     RING("Ring – centre"),
     GLASS("Liquid glass bars"),
     MATTER("Morphing matter"),
+    OBSIDIAN("Liquid obsidian (Android 13+)"),
     SALT("Salt on a speaker"),
 }
 

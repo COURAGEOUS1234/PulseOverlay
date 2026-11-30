@@ -39,6 +39,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     var monochrome = false
 
     val salt = SaltSim(resources.displayMetrics.density)
+    private var obsidian: ObsidianRenderer? = null
 
     /** Album-art palette ([ArtPalette.SIZE] stops) or null for the shifting rainbow. */
     @Volatile var albumPalette: IntArray? = null
@@ -93,6 +94,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.RING -> drawRing(canvas)
             VizStyle.GLASS -> drawGlass(canvas)
             VizStyle.MATTER -> drawMatter(canvas, dt)
+            VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
             VizStyle.SALT -> {
                 salt.step(width, height, dt, shown, processor.beat, sizeFraction)
                 salt.draw(canvas, ::colorAt, monochrome)
@@ -300,6 +302,25 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         canvas.drawRenderNode(node)
         canvas.restore()
         return true
+    }
+
+    // ---------------------------------------------------------------- liquid obsidian
+
+    private fun drawObsidian(canvas: Canvas, dt: Float) {
+        if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated) {
+            drawMatter(canvas, dt) // AGSL needs Android 13+
+            return
+        }
+        drawObsidian33(canvas, dt)
+    }
+
+    @TargetApi(33)
+    private fun drawObsidian33(canvas: Canvas, dt: Float) {
+        val r = obsidian ?: ObsidianRenderer(density).also { obsidian = it }
+        r.draw(
+            canvas, width, height, dt, shown, processor.level, processor.beat, sizeFraction,
+            if (palActive && !monochrome) pal.copyOf() else null, monochrome,
+        )
     }
 
     // ---------------------------------------------------------------- morphing matter
