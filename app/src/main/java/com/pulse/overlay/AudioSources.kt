@@ -27,9 +27,9 @@ interface AudioSource {
  * Apps that set allowAudioPlaybackCapture="false", and voice-call audio, come through as silence.
  */
 class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSource {
-    private val sampleRate = 44_100
+    private val sampleRate = 48_000 // the phone's mixer rate: no resampling stage, less delay
     private val fftSize = 2048
-    private val hop = 512 // ≈11.6 ms of new audio per frame → ~86 analysis frames/s
+    private val hop = 512 // ≈10.7 ms of new audio per frame → ~94 analysis frames/s
 
     @Volatile private var running = false
     private var record: AudioRecord? = null
@@ -62,28 +62,47 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
         rec.startRecording()
         record = rec
         running = true
-        thread = Thread({ loop(rec, sink) }, "pulse-capture").apply {
-            priority = Thread.MAX_PRIORITY
-            start()
-        }
+        thread = Thread({ loop(rec, sink) }, "pulse-capture").apply { start() }
     }
 
+    /**
+     * Always analyses the NEWEST audio. After each blocking read of one hop, any backlog that
+     * piled up while this thread was descheduled is drained without blocking and folded into the
+     * window. Old audio is never analysed late, so latency stays minimal and constant instead
+     * of drifting with system load.
+     */
     private fun loop(rec: AudioRecord, sink: FrameSink) {
-        val pcm = ShortArray(hop)
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val chunk = ShortArray(fftSize * 2)
         val ring = FloatArray(fftSize)
         val fft = Fft(fftSize)
         val binHz = sampleRate.toFloat() / fftSize
         while (running) {
-            var read = 0
-            while (read < hop && running) {
-                val n = rec.read(pcm, read, hop - read)
+            var got = 0
+            while (got < hop && running) {
+                val n = rec.read(chunk, got, hop - got, AudioRecord.READ_BLOCKING)
                 if (n < 0) return // ERROR_INVALID_OPERATION / ERROR_DEAD_OBJECT: recorder stopped
-                read += n
+                got += n
             }
             if (!running) return
-            System.arraycopy(ring, hop, ring, 0, fftSize - hop)
-            for (i in 0 until hop) ring[fftSize - hop + i] = pcm[i] / 32768f
+            push(ring, chunk, got)
+            while (running) { // drain backlog
+                val n = rec.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
+                if (n < 0) return
+                if (n == 0) break
+                push(ring, chunk, n)
+            }
             sink.onFrame(fft.magnitudes(ring), binHz, ring)
+        }
+    }
+
+    /** Appends n samples to the sliding analysis window, keeping only the newest fftSize. */
+    private fun push(ring: FloatArray, src: ShortArray, n: Int) {
+        if (n >= fftSize) {
+            for (i in 0 until fftSize) ring[i] = src[n - fftSize + i] / 32768f
+        } else {
+            System.arraycopy(ring, n, ring, 0, fftSize - n)
+            for (i in 0 until n) ring[fftSize - n + i] = src[i] / 32768f
         }
     }
 
