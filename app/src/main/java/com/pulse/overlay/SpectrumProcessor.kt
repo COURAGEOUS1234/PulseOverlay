@@ -31,6 +31,11 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     /** How fast bands fall after a peak (units/s). Higher = snappier, tighter to the audio. */
     @Volatile var decayPerSec = 3f
 
+    /** When the last audio frame arrived. Playback capture delivers nothing while all apps are
+     *  paused, so the view uses this to detect silence instead of freezing on the last frame. */
+    @Volatile var lastFrameNanos = 0L
+        private set
+
     private var bassAvg = 0f
     private var lastBeatNanos = 0L
     private val bassBands: Int
@@ -55,6 +60,7 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
 
     override fun onFrame(magnitudes: FloatArray, binHz: Float, waveform: FloatArray) {
         val now = SystemClock.elapsedRealtimeNanos()
+        lastFrameNanos = now
         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1e9f).coerceIn(0.001f, 0.2f)
         lastNanos = now
 

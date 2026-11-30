@@ -84,7 +84,6 @@ class ObsidianRenderer(private val density: Float) {
         sizeFraction: Float, palette: IntArray?, mono: Boolean, set: ObsidianSettings,
     ) {
         if (w == 0 || h == 0 || bands.isEmpty()) return
-        time += dt
         val wf = w.toFloat()
         val maxH = h * sizeFraction * set.height
         val regionH = min(h.toFloat(), maxH * 1.3f + 80f * density)
@@ -93,6 +92,7 @@ class ObsidianRenderer(private val density: Float) {
         val g = 2600f * density
         val n = bands.size
         val active = min(1f, level * 5f) // 0 in silence → no idle motion at all
+        time += dt * active               // stars, nebula and wobble freeze in silence
 
         // ---- droplets: thrown only on bass onsets, merge back into the pool
         val kick = beat > 0.9f && lastBeat <= 0.9f

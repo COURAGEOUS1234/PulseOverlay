@@ -50,6 +50,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     private class Snap(val t: Long, val bands: FloatArray, val beat: Float, val level: Float)
     private val history = ArrayDeque<Snap>()
+    private var silent = FloatArray(0)
+    private val silentWave = FloatArray(SpectrumProcessor.WAVE_POINTS)
     private var beatNow = 0f
     private var levelNow = 0f
     private var obsidianFailed = false
@@ -89,12 +91,16 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1e9f).coerceIn(0f, 0.1f)
         lastNanos = now
-        time += dt
 
         // Render-side easing so the 20 Hz Visualizer source still animates smoothly at 60/120 Hz.
         var target = processor.bands
         beatNow = processor.beat
         levelNow = processor.level
+        val stale = android.os.SystemClock.elapsedRealtimeNanos() - processor.lastFrameNanos > STALE_NANOS
+        if (stale) { // no audio arriving (everything paused): fall to silence, don't freeze
+            if (silent.size != target.size) silent = FloatArray(target.size)
+            target = silent; beatNow = 0f; levelNow = 0f
+        }
         if (syncDelayMs > 0) {
             val nowMs = android.os.SystemClock.uptimeMillis()
             history.addLast(Snap(nowMs, target, beatNow, levelNow))
@@ -108,9 +114,12 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         if (shown.size != target.size) shown = FloatArray(target.size)
         val ease = 0.2f + 0.8f * response
         for (i in shown.indices) shown[i] += (target[i] - shown[i]) * ease
-        val w = processor.wave
+        val w = if (stale) silentWave else processor.wave
         if (w.size == shownWave.size) for (i in w.indices) shownWave[i] += (w[i] - shownWave[i]) * 0.5f
-        hueShift = (hueShift + 0.25f) % 360f
+        // Animation clock only runs while there is sound: no idle drift, wobble or colour cycling.
+        val activity = min(1f, levelNow * 5f)
+        time += dt * activity
+        hueShift = (hueShift + dt * 15f * activity) % 360f
         updatePalette()
 
         when (style) {
@@ -468,6 +477,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     }
 
     companion object {
+        private const val STALE_NANOS = 120_000_000L
         private const val GLASS_BARS = 20
         private const val MATTER_BLOBS = 18
         private const val PORES = 28
