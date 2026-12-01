@@ -40,14 +40,6 @@ enum class ClockLook(val label: String) {
             VizStyle.CONTOUR -> HUD
         }
     }
-
-    private fun drawDate(canvas: Canvas, cx: Float, y: Float, size: Float, now: Date, colour: Int) {
-        text.textSize = size * 0.2f; text.letterSpacing = 0.14f; text.textAlign = Paint.Align.CENTER
-        text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); text.color = colour; text.alpha = 210
-        text.setShadowLayer(8f * density, 0f, 0f, Color.argb(160, 90, 150, 255))
-        canvas.drawText(dateFmt.format(now), cx, y, text)
-        text.clearShadowLayer(); text.alpha = 255
-    }
 }
 
 class ClockSettings {
@@ -246,5 +238,13 @@ class ClockRenderer(private val density: Float) {
             text.alpha = 255
         }
         canvas.restore()
+    }
+
+    private fun drawDate(canvas: Canvas, cx: Float, y: Float, size: Float, now: Date, colour: Int) {
+        text.textSize = size * 0.2f; text.letterSpacing = 0.14f; text.textAlign = Paint.Align.CENTER
+        text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); text.color = colour; text.alpha = 210
+        text.setShadowLayer(8f * density, 0f, 0f, Color.argb(160, 90, 150, 255))
+        canvas.drawText(dateFmt.format(now), cx, y, text)
+        text.clearShadowLayer(); text.alpha = 255
     }
 }
