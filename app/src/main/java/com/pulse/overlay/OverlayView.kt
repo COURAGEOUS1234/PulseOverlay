@@ -268,7 +268,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             }
         }
         if (sparkles && style in SPARKLE_STYLES) drawSparkles(canvas, dt)
-        if (snow.enabled && style in SNOW_STYLES) drawSnow(canvas, dt)
+        if (snow.enabled) drawSnow(canvas, dt)
         if (edgeGlow > 0f) drawEdgeGlow(canvas)
         lastHat = hatNow
         lastSnare = snareNow
@@ -456,6 +456,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val sn = snow
         val intensity = (levelNow + beatNow * 0.6f).coerceIn(0f, 1.5f)
         val maxH = h * sizeFraction * if (style == VizStyle.MIRROR) 0.5f else 1f
+        // Liquid chrome hangs from the top, so its "peaks" are drip tips and flakes drift downward.
+        val down = style == VizStyle.CHROME
         snowAcc += dt * sn.amount * 120f * (0.15f + levelNow)
         while (snowAcc >= 1f && flakes.size < 900) {
             snowAcc -= 1f
@@ -464,7 +466,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             val a = pos.toInt().coerceAtMost(shown.size - 2)
             val e = shown[a] + (shown[a + 1] - shown[a]) * (pos - a)
             if (e < 0.08f) continue                       // only from bars that are up
-            val y = h - e * maxH
+            val y = if (down) e * maxH * 1.6f else h - e * maxH
             flakes += Flake(u * w, y, y, rnd.nextFloat() * 6.28f, (0.6f + rnd.nextFloat()) * sn.sizeDp * density, 0.6f + rnd.nextFloat() * 0.8f)
         }
         if (snowAcc > 1f) snowAcc = 1f
@@ -475,10 +477,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val it = flakes.iterator()
         while (it.hasNext()) {
             val fl = it.next()
-            fl.y -= rise * fl.f * dt
+            fl.y += if (down) rise * fl.f * dt else -rise * fl.f * dt
             fl.ph += swaySpeed * fl.f * dt
-            val a = 1f - (fl.y0 - fl.y) / fadeH
-            if (a <= 0f || fl.y < 0f) { it.remove(); continue }
+            val a = 1f - abs(fl.y0 - fl.y) / fadeH
+            if (a <= 0f || fl.y < 0f || fl.y > h) { it.remove(); continue }
             val x = fl.x0 + sin(fl.ph) * sway * fl.f
             flakePaint.color = lerpColor(Color.WHITE, colorAt(fl.x0 / w), 0.25f)
             flakePaint.alpha = (a * 230).toInt()
@@ -564,6 +566,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     }
 
     /** Colour at position t ∈ 0..1 across the visual. */
+    /** Current palette colour at t ∈ 0..1 (used by the standby clock). */
+    fun accent(t: Float): Int = colorAt(t)
+
     private fun colorAt(t: Float): Int {
         if (monochrome) return Color.rgb(245, 243, 236)
         if (palActive) {

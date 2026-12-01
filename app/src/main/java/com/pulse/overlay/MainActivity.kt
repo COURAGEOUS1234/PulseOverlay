@@ -217,7 +217,7 @@ class MainActivity : Activity() {
         doodleCard.visibility = if (prefs.style == VizStyle.DOODLE) View.VISIBLE else View.GONE
         crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
         chromeCard.visibility = if (prefs.style == VizStyle.CHROME) View.VISIBLE else View.GONE
-        snowCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)) View.VISIBLE else View.GONE
+        snowCard.visibility = View.VISIBLE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
 
@@ -540,16 +540,16 @@ class MainActivity : Activity() {
         val behaviourTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         moving.forEach { v -> if (v.tag == "behaviour" || v.tag == "footer") behaviourTab.addView(v) else visualsTab.addView(v) }
         val soundTab = buildSoundTab()
-        tabs += listOf(visualsTab, soundTab, behaviourTab)
+        tabs += listOf(visualsTab, soundTab, behaviourTab, buildStandbyTab())
         val tabBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
-        listOf("Visuals", "Sound EQ", "Behaviour").forEachIndexed { i, t ->
+        listOf("Visuals", "Sound EQ", "Behaviour", "Always-on").forEachIndexed { i, t ->
             val chip = TextView(this).apply {
                 text = t; textSize = 15f; gravity = Gravity.CENTER
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener { selectTab(i) }
             }
             tabChips += chip
-            tabBar.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i < 2) dp(8) else 0 })
+            tabBar.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i < 3) dp(6) else 0 })
         }
         root.addView(tabBar)
         tabs.forEach { root.addView(it) }
@@ -560,6 +560,68 @@ class MainActivity : Activity() {
     private fun selectTab(i: Int) {
         tabs.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
         tabChips.forEachIndexed { k, c -> styleChip(c, k == i) }
+    }
+
+    // ---- Always-on (standby) tab ----
+
+    /** A horizontally scrolling row of choice chips bound to a float pref holding the chosen index. */
+    private fun choiceRow(key: String, def: Int, options: List<String>, offset: Int = 0): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(10)) }
+        val chips = ArrayList<TextView>()
+        fun refresh() { val cur = prefs.f(key, def.toFloat()).toInt() + offset; chips.forEachIndexed { k, c -> styleChip(c, k == cur) } }
+        options.forEachIndexed { i, t ->
+            val chip = TextView(this).apply {
+                text = t; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { prefs.setF(key, (i - offset).toFloat()); refresh() }
+            }
+            chips += chip
+            row.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        refresh()
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    private fun buildStandbyTab(): LinearLayout {
+        val tab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tab.addView(card("Always-on display") {
+            addView(label("Android doesn't let apps draw while the screen is truly off. Pulse wakes it into a black, " +
+                "very dim standby screen over the lock screen. On your OLED display black pixels stay off, so it " +
+                "looks like an always-on display, but it uses more battery than Samsung's own AOD. " +
+                "Double-tap or press power to close it. Pulse must be running to show live audio."))
+            addView(pill("Preview standby now", primary = true) {
+                startActivity(Intent(this@MainActivity, StandbyActivity::class.java))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) })
+            addView(label("Show standby when the screen turns off"))
+            addView(choiceRow("sb_auto", 0, listOf("Never", "While music plays", "While charging", "Always")))
+            fSlider(this, "Close standby after (minutes, far right = never)", "sb_timeout", 1f, 120f, 30f)
+            addView(check("Close when the music has stopped for 90 s", prefs.b("sb_close_silent", true)) { prefs.setB("sb_close_silent", it) })
+            fSlider(this, "Brightness", "sb_bright", 0.01f, 1f, 0.12f)
+            addView(check("Burn-in protection (shift a few pixels every minute)", prefs.b("sb_shift", true)) { prefs.setB("sb_shift", it) })
+            addView(pill("Also use as screensaver while charging…", primary = false) {
+                try { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Open Settings → Display → Screen saver and pick Pulse standby", Toast.LENGTH_LONG).show()
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        })
+        tab.addView(card("Standby visualiser") {
+            addView(label("Theme"))
+            addView(choiceRow("sb_theme", -1, listOf("Same as overlay") + VizStyle.entries.map { it.label }, offset = 1))
+            fSlider(this, "Visualiser size", "sb_size", 0.1f, 0.8f, 0.35f)
+            addView(check("Edge lighting on standby", prefs.b("sb_edge", false)) { prefs.setB("sb_edge", it) })
+        })
+        tab.addView(card("Clock") {
+            addView(check("Show clock", prefs.b("sb_clock", true)) { prefs.setB("sb_clock", it) })
+            addView(label("Clock style"))
+            addView(choiceRow("sb_look", -1, listOf("Match the theme") + ClockLook.entries.map { it.label }, offset = 1))
+            addView(label("Position"))
+            addView(choiceRow("sb_pos", 0, listOf("Top", "Centre", "Upper third")))
+            fSlider(this, "Clock size", "sb_csize", 40f, 160f, 84f)
+            fSlider(this, "Clock breathes with the beat", "sb_pulse", 0f, 3f, 1f)
+            addView(check("24-hour", prefs.b("sb_24h", android.text.format.DateFormat.is24HourFormat(this@MainActivity))) { prefs.setB("sb_24h", it) })
+            addView(check("Seconds", prefs.b("sb_sec", false)) { prefs.setB("sb_sec", it) })
+            addView(check("Date", prefs.b("sb_date", true)) { prefs.setB("sb_date", it) })
+        })
+        return tab
     }
 
     // ---- Sound EQ tab ----

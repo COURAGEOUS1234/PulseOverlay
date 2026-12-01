@@ -11,8 +11,8 @@ android {
         applicationId = "com.pulse.overlay"
         minSdk = 29          // AudioPlaybackCapture needs Android 10
         targetSdk = 35
-        versionCode = 22
-        versionName = "2.8"
+        versionCode = 23
+        versionName = "2.9"
     }
     // Fixed debug key committed to the repo so each CI build installs over the last one.
     // It's the standard public debug key format (password "android"): not a secret, not for Play.

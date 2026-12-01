@@ -6,7 +6,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.SystemClock
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -80,6 +84,30 @@ class VisualizerService : Service() {
         prefs = Prefs(this)
         windowManager = getSystemService(WindowManager::class.java)
         prefs.listen(prefListener)
+        liveProcessor = processor
+        standbyHook = { on -> overlay?.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE }
+        val f = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
+    }
+
+    /** Screen went off: open the standby display if the Always-on settings say so. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            // the user just switched standby itself off with the power button: leave the screen off
+            if (SystemClock.elapsedRealtime() - standbyDismissedAt < 2500) return
+            val mode = prefs.f("sb_auto", 0f).toInt()   // 0 off · 1 while music plays · 2 while charging · 3 always
+            val charging = getSystemService(BatteryManager::class.java).isCharging
+            val music = processor.level > 0.004f
+            val go = when (mode) { 1 -> music; 2 -> charging; 3 -> true; else -> false }
+            if (!go) return
+            try {
+                startActivity(Intent(ctx, StandbyActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            } catch (e: RuntimeException) {
+                android.util.Log.w("PulseOverlay", "standby launch blocked", e)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -194,47 +222,11 @@ class VisualizerService : Service() {
     private fun applyPrefs(updateWindow: Boolean = true) {
         val view = overlay ?: return
         val lp = params ?: return
-        view.style = prefs.style
-        view.sizeFraction = prefs.size
-        view.monochrome = prefs.colorMode == ColorMode.WHITE
-        view.diagnostics = prefs.diagnostics
-        view.stereo = prefs.stereo
-        view.springiness = prefs.springiness
-        view.barCount = prefs.barCount
-        view.barThickness = prefs.barThickness
-        view.edgeWidthDp = prefs.edgeWidthDp
-        view.edgeSoftDp = prefs.edgeSoftDp
-        view.edgeBase = prefs.edgeBase
-        view.edgeSpin = prefs.edgeSpin
-        view.edgeTrigger = prefs.edgeTrigger
-        view.terrain.detail = prefs.terrainDetail
-        view.terrain.hud = prefs.terrainHud
-        view.applyThemeKnobs(prefs)
-        view.glow = prefs.glow
-        view.edgeGlow = prefs.edgeGlow
-        view.sparkles = prefs.sparkles
-        view.bottomFade = prefs.bottomFade
+        view.configureFrom(prefs)
         processor.balance = prefs.balance
         updateAppWatcher()
         updateSound()
-        view.response = prefs.response
-        view.syncDelayMs = prefs.syncDelayMs
         processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight
-        view.obsidianSettings.apply {
-            height = prefs.obs("height", 1f)
-            saturation = prefs.obs("sat", 1.1f)
-            gloss = prefs.obs("gloss", 1f)
-            rimWidth = prefs.obs("rim", 1f)
-            droplets = prefs.obs("drops", 1f)
-            nebula = prefs.obs("neb", 1f)
-        }
-        view.salt.apply {
-            grainPx = prefs.grainPx
-            targetCount = prefs.grainCount
-            bounciness = prefs.bounciness
-            heaviness = prefs.heaviness
-            sensitivity = prefs.sensitivity
-        }
         lp.alpha = prefs.opacity // ≤ 0.8 keeps touch pass-through working on Android 12+
         if (updateWindow && view.isAttachedToWindow) windowManager.updateViewLayout(view, lp)
         updateBackdrop()
@@ -266,10 +258,11 @@ class VisualizerService : Service() {
             artWatcher?.stop()
             artWatcher = null
             overlay?.albumPalette = null
+            livePalette = null
             return
         }
         if (artWatcher != null) return
-        val watcher = MediaArtWatcher(this) { palette -> overlay?.albumPalette = palette }
+        val watcher = MediaArtWatcher(this) { palette -> overlay?.albumPalette = palette; livePalette = palette }
         if (watcher.start()) {
             artWatcher = watcher
         } else if (!artHintShown) {
@@ -326,6 +319,9 @@ class VisualizerService : Service() {
 
     override fun onDestroy() {
         running = false
+        try { unregisterReceiver(screenReceiver) } catch (_: IllegalArgumentException) {}
+        if (liveProcessor === processor) liveProcessor = null
+        standbyHook = null
         teardownAudio()
         prefs.unlisten(prefListener)
         appHandler.removeCallbacks(appTick)
@@ -350,6 +346,15 @@ class VisualizerService : Service() {
 
         @Volatile var running = false
             private set
+
+        /** Shared with the standby screen / screensaver so they show the same live audio. */
+        @Volatile var liveProcessor: SpectrumProcessor? = null
+        @Volatile var livePalette: IntArray? = null
+        @Volatile var standbyDismissedAt = 0L
+        private var standbyHook: ((Boolean) -> Unit)? = null
+
+        /** Hide the overlay while the standby screen is up (otherwise it would draw twice). */
+        fun setStandby(on: Boolean) { standbyHook?.invoke(on) }
 
         fun startCapture(ctx: Context, resultCode: Int, data: Intent) {
             ctx.startForegroundService(
