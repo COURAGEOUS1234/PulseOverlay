@@ -245,7 +245,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.MATTER -> drawMatter(canvas, dt)
             VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
             VizStyle.STREAKS -> streaks.draw(canvas, width, height, dt, shown, levelNow, beatNow, sizeFraction, ::colorAt, monochrome)
-            VizStyle.SHAPES -> shapes.draw(canvas, width, height, dt, beatNow, snareNow, hatNow, ::colorAt, monochrome)
+            VizStyle.SHAPES -> shapes.draw(canvas, width, height, dt, shown, beatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
                 terrain.draw(canvas, width, height, dt, shown, sizeFraction, ::colorAt, monochrome, readouts)

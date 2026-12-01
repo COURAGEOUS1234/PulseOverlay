@@ -388,8 +388,8 @@ class MainActivity : Activity() {
         streaksCard = card("Streaks") {
             fSlider(this, "Number of streaks", "st_count", 3f, 80f, 28f)
             fSlider(this, "Streak thickness", "st_thick", 0.3f, 12f, 2f)
-            fSlider(this, "Spacing", "st_space", 0.4f, 2.5f, 1f)
-            fSlider(this, "Bend with the music", "st_amp", 0f, 2.5f, 1f)
+            fSlider(this, "Height variation between strands", "st_space", 0f, 2.5f, 1.6f)
+            fSlider(this, "Height response to the sound", "st_amp", 0.2f, 2.5f, 1f)
             fSlider(this, "Responsiveness", "st_resp", 0f, 1f, 0.7f)
             fSlider(this, "Flow / pulse speed", "st_flow", 0f, 3f, 1f)
             fSlider(this, "Light-up threshold", "st_thr", 0f, 0.9f, 0.25f)
@@ -398,15 +398,15 @@ class MainActivity : Activity() {
         }
         root.addView(streaksCard)
         shapesCard = card("Shapes") {
-            fSlider(this, "Shapes per hit", "sh_per", 1f, 6f, 2f)
-            fSlider(this, "Size", "sh_size", 16f, 140f, 46f)
-            fSlider(this, "Line thickness", "sh_stroke", 1f, 18f, 7f)
-            fSlider(this, "Lifetime (s)", "sh_life", 0.4f, 5f, 1.6f)
-            fSlider(this, "Draw-on speed", "sh_speed", 0.3f, 3f, 1f)
-            fSlider(this, "Area (share of screen height)", "sh_area", 0.15f, 1f, 0.45f)
-            fSlider(this, "Throb on kicks", "sh_pulse", 0f, 2f, 0.6f)
-            addView(label("Appear on"))
-            addView(radioGroup(EdgeTrigger.entries.map { it.label }, prefs.f("sh_trig", 3f).toInt()) { prefs.setF("sh_trig", it.toFloat()) })
+            fSlider(this, "Pattern density", "sh_density", 0.5f, 2.5f, 1f)
+            fSlider(this, "Shape size", "sh_size2", 16f, 120f, 40f)
+            fSlider(this, "Line thickness", "sh_stroke", 1f, 18f, 6f)
+            fSlider(this, "Pattern area (share of screen height)", "sh_area2", 0.15f, 1f, 0.5f)
+            fSlider(this, "How high the sound reaches", "sh_height", 0.3f, 2.5f, 1f)
+            fSlider(this, "Vanish speed as the wave recedes", "sh_fade", 0.2f, 3f, 1f)
+            fSlider(this, "Throb on kicks", "sh_pulse", 0f, 2f, 0.4f)
+            addView(pill("New pattern layout", primary = false) { prefs.setF("sh_seed", (prefs.f("sh_seed", 21f) + 1f)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         }
         root.addView(shapesCard)
         snowCard = card("Snow off the peaks") {

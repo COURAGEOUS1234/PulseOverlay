@@ -14,7 +14,7 @@ import kotlin.math.sin
 class StreakSettings {
     var count = 28            // number of streak lines
     var thicknessDp = 2f      // 0.3 … 12 dp
-    var spacing = 1f          // 0.4 … 2.5 × default gap
+    var spacing = 1f          // height variation between strands (0 = all rise together … 2.5 = very different)
     var amplitude = 1f        // how far lines bend with the music
     var response = 0.7f       // 0 smooth … 1 snappy (brightness follow speed)
     var flow = 1f             // drift / highlight run speed
@@ -24,10 +24,11 @@ class StreakSettings {
 }
 
 /**
- * Streaks: stacked contour lines along the bottom. Each line bends up around loud bands (like
- * topographic contours of the spectrum), stays a dark embossed grey where quiet, and lights up in
- * the accent gradient where its band is loud. Light pulses run along the lines at a speed that
- * follows the music.
+ * Streaks: strands superimposed on one shared baseline along the bottom. In silence they merge into
+ * a single line; with sound each strand rises with its own height response (a fixed per-strand
+ * gain that also varies gently along the screen), so loud bands fan the bundle apart. Strands stay
+ * a dark grey where quiet and light up in the accent gradient where loud, brightest at the
+ * loudest bands. Light pulses run along them at a speed that follows the music.
  */
 class StreaksRenderer(private val density: Float) {
     var set = StreakSettings()
@@ -59,30 +60,34 @@ class StreaksRenderer(private val density: Float) {
         }
 
         val region = hf * sizeFraction
-        val gap = region / count * set.spacing
-        val amp = region * 0.55f * set.amplitude
+        val amp = region * set.amplitude
+        val y0 = hf - 6f * density                          // shared baseline: one line in silence
         val needed = count * segs * 4
         if (lines[0].size < needed) { lines = Array(BUCKETS) { FloatArray(needed) }; base = FloatArray(needed) }
         n.fill(0)
         var bn = 0
         for (i in 0 until count) {
-            val depth = i / (count - 1f)                    // 0 bottom … 1 top line
-            val y0 = hf - 6f * density - i * gap
-            val fall = 0.35f + 0.65f * depth                 // higher lines bend more → lines never cross
+            val depth = i / (count - 1f)
+            // Each strand's own height response: spread from ~25 % to 100 % of the wave, scaled by
+            // the variation setting (0 → all strands identical).
+            val gainBase = 1f - set.spacing.coerceIn(0f, 2.5f) / 2.5f * 0.75f * (1f - depth)
+            val freq = 0.004f + 0.006f * ((i * 0.61803f) % 1f)
+            val phase = i * 2.399f
             val pulsePos = ((time * 0.25f + i * 0.137f) % 1.3f) - 0.15f
             var px = 0f; var py = 0f
             for (j in 0..segs) {
                 val x = wf * j / segs
                 val e = glow[j]
-                // gentle two-sine drift, always smaller than the line gap so neighbours never touch
-                val wobble = (sin(x * 0.009f + time * 1.3f + i * 0.12f) * 0.6f + sin(x * 0.023f - time * 0.9f + i * 0.07f) * 0.4f) *
-                    min(3f * density * (0.4f + level), gap * 0.35f)
-                val y = y0 - e * amp * fall - wobble
+                // per-strand gain drifts gently along x and over time, so strands cross and weave
+                val g = gainBase * (0.8f + 0.2f * sin(x * freq + time * 0.8f + phase))
+                val y = y0 - e * amp * g                    // e = 0 → exactly on the baseline
                 if (j > 0) {
                     base[bn] = px; base[bn + 1] = py; base[bn + 2] = x; base[bn + 3] = y; bn += 4
                     val u = j / segs.toFloat()
                     val pulse = set.highlights * exp(-((u - pulsePos) / 0.06f).pow(2)) * (0.3f + level)
-                    val lit = ((e - set.threshold) / (1f - set.threshold)).coerceIn(0f, 1f) * (1f - depth * 0.35f) + pulse + beat * 0.15f
+                    // Brightness follows loudness: brightest on the loudest bands.
+                    val loud = ((e - set.threshold) / (1f - set.threshold)).coerceIn(0f, 1f)
+                    val lit = loud * loud * 0.85f + loud * 0.15f + pulse * loud.coerceAtLeast(0.2f) + beat * 0.12f * loud
                     if (lit > 0.04f) {
                         val b = (lit.coerceAtMost(0.999f) * BUCKETS).toInt().coerceIn(0, BUCKETS - 1)
                         val arr = lines[b]; val c = n[b]
