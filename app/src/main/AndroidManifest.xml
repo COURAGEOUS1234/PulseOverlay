@@ -23,6 +23,8 @@
 
     <application
         android:label="Pulse Overlay"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
@@ -43,7 +45,7 @@
         <service
             android:name=".PulseTileService"
             android:exported="true"
-            android:icon="@android:drawable/ic_media_play"
+            android:icon="@drawable/ic_pulse"
             android:label="Pulse"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

@@ -48,6 +48,10 @@ class MainActivity : Activity() {
     private lateinit var barCountLabel: TextView
     private lateinit var matterCard: View
     private lateinit var streaksCard: View
+    private lateinit var turingCard: View
+    private lateinit var labyrinthCard: View
+    private lateinit var doodleCard: View
+    private lateinit var crowdCard: View
     private lateinit var shapesCard: View
     private lateinit var snowCard: View
     private lateinit var eqView: EqCurveView
@@ -207,6 +211,10 @@ class MainActivity : Activity() {
         matterCard.visibility = if (prefs.style == VizStyle.MATTER) View.VISIBLE else View.GONE
         streaksCard.visibility = if (prefs.style == VizStyle.STREAKS) View.VISIBLE else View.GONE
         shapesCard.visibility = if (prefs.style == VizStyle.SHAPES) View.VISIBLE else View.GONE
+        turingCard.visibility = if (prefs.style == VizStyle.TURING) View.VISIBLE else View.GONE
+        labyrinthCard.visibility = if (prefs.style == VizStyle.LABYRINTH) View.VISIBLE else View.GONE
+        doodleCard.visibility = if (prefs.style == VizStyle.DOODLE) View.VISIBLE else View.GONE
+        crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
         snowCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)) View.VISIBLE else View.GONE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
@@ -415,6 +423,52 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         }
         root.addView(shapesCard)
+        turingCard = reactionCard("Turing pattern", "tu", ReactionSettings.turing(), "Orange & black (the theme's own colours)")
+        root.addView(turingCard)
+        labyrinthCard = reactionCard("Labyrinth", "lb", ReactionSettings.labyrinth(), "Black & white (the theme's own colours)")
+        root.addView(labyrinthCard)
+        doodleCard = card("Doodle monsters") {
+            val d = DoodleSettings()
+            addView(check("Electric blue & greys (the theme's own colours)", prefs.b("dm_own", true)) { prefs.setB("dm_own", it) })
+            fSlider(this, "Creature size", "dm_size", 28f, 140f, d.sizeDp)
+            fSlider(this, "Crowding (loose … piled up)", "dm_crowd", 0.6f, 1.6f, d.crowding)
+            fSlider(this, "Rows", "dm_rows", 1f, 3f, 2f)
+            fSlider(this, "How high they pop with their band", "dm_rise", 0f, 2f, d.rise)
+            fSlider(this, "Peek as soon as there's sound", "dm_peek", 0f, 1f, d.peek)
+            fSlider(this, "Outline thickness", "dm_ink", 1f, 9f, d.inkDp)
+            fSlider(this, "Squash & stretch", "dm_squash", 0f, 2.5f, d.squash)
+            fSlider(this, "Jiggle on kicks", "dm_jig", 0f, 2f, d.jiggle)
+            fSlider(this, "Hand-drawn line boil", "dm_boil", 0f, 2f, d.boil)
+            fSlider(this, "Blink on hi-hats", "dm_blink", 0f, 3f, d.blink)
+            fSlider(this, "Eyes follow the loudest part", "dm_eyes", 0f, 1f, d.eyes)
+            fSlider(this, "Mouths sing along", "dm_sing", 0f, 2f, d.sing)
+            fSlider(this, "Share of accent-coloured creatures", "dm_blue", 0f, 1f, d.blueAmount)
+            fSlider(this, "Detail (drips, hatching, spots, shine)", "dm_detail", 0f, 1.5f, d.detail)
+            fSlider(this, "Back-row brightness", "dm_back", 0.2f, 1f, d.backShade)
+            addView(pill("New monsters", primary = false) { prefs.setF("dm_seed", prefs.f("dm_seed", 5f) + 1f) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        }
+        root.addView(doodleCard)
+        crowdCard = card("Ink crowd") {
+            val d = CrowdSettings()
+            fSlider(this, "Face size (front row)", "cr_size", 28f, 140f, d.sizeDp)
+            fSlider(this, "Crowd height (share of screen)", "cr_area", 0.1f, 1f, d.area)
+            fSlider(this, "Depth (smaller toward the back)", "cr_depth", 0.75f, 1f, d.depth)
+            fSlider(this, "Packing", "cr_pack", 0.6f, 1.8f, d.packing)
+            fSlider(this, "Outline thickness", "cr_ink", 1f, 7f, d.inkDp)
+            fSlider(this, "Darkness where it's quiet (0 = black)", "cr_dim", 0f, 1f, d.dim)
+            fSlider(this, "Music spotlight strength", "cr_spot", 0f, 2f, d.spotlight)
+            fSlider(this, "Faces lift with their band", "cr_bob", 0f, 0.6f, d.bob)
+            fSlider(this, "Nod on kicks", "cr_nod", 0f, 2f, d.nod)
+            fSlider(this, "Mouths sing along", "cr_sing", 0f, 2f, d.sing)
+            fSlider(this, "Eyes follow the loudest part", "cr_eyes", 0f, 1f, d.eyes)
+            fSlider(this, "Blink on hi-hats", "cr_blink", 0f, 3f, d.blink)
+            fSlider(this, "Hats, hair & shades", "cr_acc", 0f, 1f, d.accessories)
+            fSlider(this, "Colour tint (Rainbow / Album modes)", "cr_tint", 0f, 1f, d.tint)
+            addView(pill("New crowd", primary = false) { prefs.setF("cr_seed", prefs.f("cr_seed", 11f) + 1f) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        }
+        root.addView(crowdCard)
         snowCard = card("Snow off the peaks") {
             addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
             fSlider(this, "Amount", "snow_amt", 0f, 4f, 1f)
@@ -655,6 +709,27 @@ class MainActivity : Activity() {
     }
 
     // ---- widgets ----
+
+    /** Settings for the two reaction-diffusion themes (same engine, different defaults). */
+    private fun reactionCard(title: String, k: String, d: ReactionSettings, ownLabel: String) = card(title) {
+        addView(check(ownLabel, prefs.b("${k}_own", d.ownColours)) { prefs.setB("${k}_own", it) })
+        addView(check("Swap pattern and ground colours", prefs.b("${k}_inv", d.invert)) { prefs.setB("${k}_inv", it) })
+        fSlider(this, "Pattern scale (fine … chunky)", "${k}_cell", 1.8f, 8f, d.cellDp)
+        fSlider(this, "Character (dots … worms … maze)", "${k}_char", 0f, 1f, d.character)
+        fSlider(this, "Line weight", "${k}_line", 0f, 1f, d.lineWeight)
+        fSlider(this, "Loud bands morph the pattern", "${k}_morph", 0f, 1f, d.morph)
+        fSlider(this, "Growth speed while music plays", "${k}_evolve", 0f, 3f, d.evolve)
+        fSlider(this, "Pattern area (share of screen height)", "${k}_area", 0.1f, 1f, d.area)
+        fSlider(this, "How high the sound lifts it", "${k}_reach", 0.2f, 2.5f, d.reach)
+        fSlider(this, "Organic top edge (follows the pattern)", "${k}_edge", 0f, 2f, d.edge)
+        fSlider(this, "Edge sharpness (soft … printed)", "${k}_sharp", 0f, 1f, d.sharpness)
+        fSlider(this, "Wet gloss", "${k}_gloss", 0f, 2f, d.gloss)
+        fSlider(this, "Light direction (degrees)", "${k}_light", 0f, 360f, d.lightDeg)
+        fSlider(this, "Shadow along the lines", "${k}_rim", 0f, 1f, d.rimShade)
+        fSlider(this, "Foam cells on kicks", "${k}_bub", 0f, 3f, d.bubbles)
+        fSlider(this, "Ground opacity (0 = lines only)", "${k}_ground", 0f, 1f, d.groundOpacity)
+        fSlider(this, "Pattern opacity", "${k}_patop", 0f, 1f, d.patternOpacity)
+    }
 
     private fun card(title: String, content: LinearLayout.() -> Unit): LinearLayout =
         LinearLayout(this).apply {

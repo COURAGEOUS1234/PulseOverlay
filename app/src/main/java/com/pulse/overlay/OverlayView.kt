@@ -100,6 +100,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     val matterSettings = MatterSettings()
     val streaks = StreaksRenderer(resources.displayMetrics.density)
     val shapes = ShapesRenderer(resources.displayMetrics.density)
+    val turing = ReactionRenderer(resources.displayMetrics.density, turingLook = true)
+    val labyrinth = ReactionRenderer(resources.displayMetrics.density, turingLook = false)
+    val doodle = DoodleRenderer(resources.displayMetrics.density)
+    val crowd = CrowdRenderer(resources.displayMetrics.density)
     val snow = SnowSettings()
 
     /** 0 = smooth, 1 = instant: how tightly the drawing follows the analysed audio. */
@@ -246,6 +250,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
             VizStyle.STREAKS -> streaks.draw(canvas, width, height, dt, shown, levelNow, beatNow, sizeFraction, ::colorAt, monochrome)
             VizStyle.SHAPES -> shapes.draw(canvas, width, height, dt, shown, beatNow, ::colorAt, monochrome)
+            VizStyle.TURING -> turing.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome)
+            VizStyle.LABYRINTH -> labyrinth.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome)
+            VizStyle.DOODLE -> doodle.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
+            VizStyle.CROWD -> crowd.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
                 terrain.draw(canvas, width, height, dt, shown, sizeFraction, ::colorAt, monochrome, readouts)

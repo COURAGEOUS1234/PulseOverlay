@@ -2,6 +2,31 @@ package com.pulse.overlay
 
 /** Applies the per-theme knobs from [Prefs] to a view (used by the service and the preview). */
 fun OverlayView.applyThemeKnobs(p: Prefs) {
+    fun reaction(r: ReactionSettings, k: String, d: ReactionSettings) = r.apply {
+        cellDp = p.f("${k}_cell", d.cellDp); character = p.f("${k}_char", d.character); lineWeight = p.f("${k}_line", d.lineWeight)
+        morph = p.f("${k}_morph", d.morph); evolve = p.f("${k}_evolve", d.evolve); area = p.f("${k}_area", d.area)
+        reach = p.f("${k}_reach", d.reach); edge = p.f("${k}_edge", d.edge); sharpness = p.f("${k}_sharp", d.sharpness)
+        gloss = p.f("${k}_gloss", d.gloss); lightDeg = p.f("${k}_light", d.lightDeg); rimShade = p.f("${k}_rim", d.rimShade)
+        bubbles = p.f("${k}_bub", d.bubbles); groundOpacity = p.f("${k}_ground", d.groundOpacity)
+        patternOpacity = p.f("${k}_patop", d.patternOpacity); ownColours = p.b("${k}_own", d.ownColours); invert = p.b("${k}_inv", d.invert)
+    }
+    reaction(turing.set, "tu", ReactionSettings.turing())
+    reaction(labyrinth.set, "lb", ReactionSettings.labyrinth())
+    doodle.set.apply {
+        val d = DoodleSettings()
+        sizeDp = p.f("dm_size", d.sizeDp); crowding = p.f("dm_crowd", d.crowding); rows = p.f("dm_rows", 2f).toInt()
+        rise = p.f("dm_rise", d.rise); peek = p.f("dm_peek", d.peek); inkDp = p.f("dm_ink", d.inkDp); squash = p.f("dm_squash", d.squash)
+        jiggle = p.f("dm_jig", d.jiggle); boil = p.f("dm_boil", d.boil); blink = p.f("dm_blink", d.blink); eyes = p.f("dm_eyes", d.eyes)
+        sing = p.f("dm_sing", d.sing); blueAmount = p.f("dm_blue", d.blueAmount); detail = p.f("dm_detail", d.detail)
+        backShade = p.f("dm_back", d.backShade); ownColours = p.b("dm_own", d.ownColours); seed = p.f("dm_seed", 5f).toInt()
+    }
+    crowd.set.apply {
+        val d = CrowdSettings()
+        sizeDp = p.f("cr_size", d.sizeDp); area = p.f("cr_area", d.area); depth = p.f("cr_depth", d.depth); packing = p.f("cr_pack", d.packing)
+        inkDp = p.f("cr_ink", d.inkDp); dim = p.f("cr_dim", d.dim); spotlight = p.f("cr_spot", d.spotlight); bob = p.f("cr_bob", d.bob)
+        nod = p.f("cr_nod", d.nod); sing = p.f("cr_sing", d.sing); eyes = p.f("cr_eyes", d.eyes); blink = p.f("cr_blink", d.blink)
+        accessories = p.f("cr_acc", d.accessories); tint = p.f("cr_tint", d.tint); seed = p.f("cr_seed", 11f).toInt()
+    }
     obsidianSettings.apply {
         viscosity = p.obs("visc", 1f); thickness = p.obs("thick", 1f); wobble = p.obs("wob", 1f)
         dropSize = p.obs("dsize", 1f); gravity = p.obs("grav", 1f); stretch = p.obs("str", 1f)

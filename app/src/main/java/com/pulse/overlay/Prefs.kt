@@ -21,6 +21,10 @@ enum class VizStyle(val label: String) {
     TERRAIN("Spectral terrain"),
     STREAKS("Streaks"),
     SHAPES("Shapes"),
+    TURING("Turing pattern"),
+    DOODLE("Doodle monsters"),
+    CROWD("Ink crowd"),
+    LABYRINTH("Labyrinth"),
 }
 
 enum class EdgeTrigger(val label: String) { KICK("Kick"), SNARE("Snare"), HATS("Hi-hats"), ALL("All drums"), LEVEL("Loudness") }

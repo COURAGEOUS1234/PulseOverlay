@@ -294,7 +294,7 @@ class VisualizerService : Service() {
         )
         val openPi = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_pulse)
             .setContentTitle("Visualiser running")
             .setContentText(if (capture) "Playback capture" else "Global Visualizer")
             .setOngoing(true)
