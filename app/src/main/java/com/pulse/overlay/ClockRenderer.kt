@@ -177,6 +177,7 @@ class ClockRenderer(private val density: Float) {
                 p.style = Paint.Style.FILL; p.textSize = 10f * d; p.typeface = Typeface.MONOSPACE
                 canvas.drawText("SYS.TIME  LVL ${(level * 100).toInt().toString().padStart(3, '0')}", r.left, r.top - 5f * d, p)
             }
+            ClockLook.CRYSTAL -> {}   // drawn by CrystalGlyphs (falls back to GLASS before reaching here)
             ClockLook.TRAIL -> {
                 p.shader = grad
                 for (k in 4 downTo 1) {
