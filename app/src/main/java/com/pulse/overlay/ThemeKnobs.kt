@@ -21,6 +21,15 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         jiggle = p.f("dm_jig", d.jiggle); boil = p.f("dm_boil", d.boil); blink = p.f("dm_blink", d.blink); eyes = p.f("dm_eyes", d.eyes)
         sing = p.f("dm_sing", d.sing); blueAmount = p.f("dm_blue", d.blueAmount); detail = p.f("dm_detail", d.detail)
         backShade = p.f("dm_back", d.backShade); ownColours = p.b("dm_own", d.ownColours); seed = p.f("dm_seed", 5f).toInt()
+        bassBoost = p.f("dm_bboost", d.bassBoost); bassZone = p.f("dm_bzone", d.bassZone); mean = p.f("dm_mean", d.mean)
+    }
+    chromeSettings.apply {
+        val d = ChromeSettings()
+        drips = p.f("ch_drips", 12f).toInt(); dripWidth = p.f("ch_width", d.dripWidth); reach = p.f("ch_reach", d.reach)
+        mass = p.f("ch_mass", d.mass); sag = p.f("ch_sag", d.sag); viscosity = p.f("ch_visc", d.viscosity); drops = p.f("ch_drops", d.drops)
+        gravity = p.f("ch_grav", d.gravity); clarity = p.f("ch_clar", d.clarity); reflections = p.f("ch_refl", d.reflections)
+        highlights = p.f("ch_spec", d.highlights); iridescence = p.f("ch_irid", d.iridescence); iridShift = p.f("ch_ishift", d.iridShift)
+        roll = p.f("ch_roll", d.roll); edgeDark = p.f("ch_edge", d.edgeDark); shadow = p.f("ch_shadow", d.shadow); ownColours = p.b("ch_own", d.ownColours)
     }
     crowd.set.apply {
         val d = CrowdSettings()
@@ -28,6 +37,7 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         inkDp = p.f("cr_ink", d.inkDp); dim = p.f("cr_dim", d.dim); spotlight = p.f("cr_spot", d.spotlight); bob = p.f("cr_bob", d.bob)
         nod = p.f("cr_nod", d.nod); sing = p.f("cr_sing", d.sing); eyes = p.f("cr_eyes", d.eyes); blink = p.f("cr_blink", d.blink)
         accessories = p.f("cr_acc", d.accessories); tint = p.f("cr_tint", d.tint); seed = p.f("cr_seed", 11f).toInt()
+        bassBoost = p.f("cr_bboost", d.bassBoost); bassZone = p.f("cr_bzone", d.bassZone); mean = p.f("cr_mean", d.mean)
     }
     obsidianSettings.apply {
         viscosity = p.obs("visc", 1f); thickness = p.obs("thick", 1f); wobble = p.obs("wob", 1f)

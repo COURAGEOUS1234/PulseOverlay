@@ -27,6 +27,9 @@ class CrowdSettings {
     var blink = 1f          // blink on hi-hats
     var accessories = 1f    // hats, hair, shades
     var tint = 0f           // 0 = pure greyscale · 1 = fully tinted by the colour mode
+    var bassBoost = 0.45f   // faces on the bass side are up to this much bigger
+    var bassZone = 0.25f    // share of the width that counts as bass
+    var mean = 1f           // bass-side faces scowl (0 = off)
     var seed = 11
 }
 
@@ -40,13 +43,15 @@ class CrowdSettings {
 class CrowdRenderer(private val density: Float) {
     var set = CrowdSettings()
 
-    private class Face(r: Random, acc: Float) {
-        val head = r.nextInt(5)
+    private class Face(r: Random, acc: Float, val mean: Boolean = false) {
+        val head = if (mean) intArrayOf(2, 3, 0)[r.nextInt(3)] else r.nextInt(5)
         val skin = 0.45f + r.nextFloat() * 0.47f
         val hair = if (r.nextFloat() < acc) r.nextInt(8) else 0
         val hairTone = 0.08f + r.nextFloat() * 0.27f
-        val eyes = r.nextInt(5).let { if (it == 3 && r.nextFloat() > acc) 0 else it }
-        val brow = r.nextInt(4); val mouth = r.nextInt(6); val nose = r.nextInt(3)
+        val eyes = if (mean) (if (r.nextFloat() < 0.6f) 1 else 3) else r.nextInt(5).let { if (it == 3 && r.nextFloat() > acc) 0 else it }
+        val brow = if (mean) 1 else r.nextInt(4)
+        val mouth = if (mean) intArrayOf(4, 2, 1)[r.nextInt(3)] else r.nextInt(6)
+        val nose = r.nextInt(3)
         val shirt = 0.15f + r.nextFloat() * 0.45f
         val w = 0.85f + r.nextFloat() * 0.25f
         val collar = r.nextInt(3); val cheek = r.nextFloat() < 0.3f
@@ -85,7 +90,7 @@ class CrowdRenderer(private val density: Float) {
 
     private fun layout(w: Int, h: Int) {
         val s = set
-        val k = "$w:$h:${s.sizeDp}:${s.area}:${s.depth}:${s.packing}:${s.seed}:${s.accessories}"
+        val k = "$w:$h:${s.sizeDp}:${s.area}:${s.depth}:${s.packing}:${s.seed}:${s.accessories}:${s.bassBoost}:${s.bassZone}:${s.mean > 0f}"
         if (k == key) return
         key = k
         val r = Random(s.seed)
@@ -102,8 +107,10 @@ class CrowdRenderer(private val density: Float) {
             val n = (w / sp).toInt() + 2
             val off = r.nextFloat() * sp
             for (i in 0 until n) {
-                val f = Face(r, s.accessories)
-                val sz = rs * (0.88f + r.nextFloat() * 0.24f)
+                val ux = (i * sp + off - sp * 0.5f) / w
+                val inBass = (1f - ux / s.bassZone.coerceIn(0.01f, 1f)).coerceIn(0f, 1f)
+                val f = Face(r, s.accessories, mean = s.mean > 0f && inBass > 0.15f)
+                val sz = rs * (0.88f + r.nextFloat() * 0.24f) * (1f + s.bassBoost * inBass)
                 val x = i * sp + off - sp * 0.5f + (r.nextFloat() - 0.5f) * 0.3f * sp
                 val yy = ry + (r.nextFloat() - 0.5f) * 0.24f * rs
                 outL += Slot(f, x / w, yy, sz, ri, nr)
@@ -238,7 +245,7 @@ class CrowdRenderer(private val density: Float) {
         // brows
         val by = ey - .17f
         if (f.brow != 0) for (sx in intArrayOf(-1, 1)) when (f.brow) {
-            1 -> c.drawLine(sx * (ex - .09f), by + .05f, sx * (ex + .09f), by - .02f, out)
+            1 -> { if (f.mean) out.strokeWidth = sw * 1.6f; c.drawLine(sx * (ex - .1f), by + .07f, sx * (ex + .09f), by - .03f, out); out.strokeWidth = sw }
             2 -> c.drawLine(sx * (ex - .09f), by - .03f, sx * (ex + .09f), by + .04f, out)
             else -> { rect.set(sx * ex - .1f, by - .03f, sx * ex + .1f, by + .08f); p.reset(); p.addArc(rect, 200f, 140f); c.drawPath(p, out) }
         }

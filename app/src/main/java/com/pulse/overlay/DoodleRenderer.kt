@@ -11,6 +11,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -32,6 +33,9 @@ class DoodleSettings {
     var detail = 1f           // drips, hatching, spots, squiggles, highlights
     var backShade = 0.62f     // brightness of the back rows
     var ownColours = true     // electric blue + greys; off = accent follows the app colour mode
+    var bassBoost = 0.7f      // bass creatures (left side) are up to this much bigger
+    var bassZone = 0.25f      // share of the width that counts as bass
+    var mean = 1f             // how menacing the bass creatures look (0 = same as the rest)
     var seed = 5
 }
 
@@ -45,14 +49,15 @@ class DoodleSettings {
 class DoodleRenderer(private val density: Float) {
     var set = DoodleSettings()
 
-    private class Monster(r: Random) {
-        val kind = r.nextInt(6)
+    private class Monster(r: Random, val mean: Boolean = false) {
+        val kind = if (mean) intArrayOf(0, 2, 5, 1)[r.nextInt(4)] else r.nextInt(6)
         var blue = false
         var tone = 0
-        val eyeStyle = r.nextInt(5)
-        val eyes = if (eyeStyle == 4) 1 else if (r.nextFloat() < 0.75f) 2 else 3
-        val mouth = r.nextInt(6)
-        val dripR = r.nextFloat(); val hatchR = r.nextFloat(); val spotsR = r.nextFloat(); val squigR = r.nextFloat(); val hlR = r.nextFloat()
+        val eyeStyle = if (mean) 0 else r.nextInt(5)
+        val eyes = if (mean) 2 else if (eyeStyle == 4) 1 else if (r.nextFloat() < 0.75f) 2 else 3
+        val mouth = if (mean) (if (r.nextFloat() < 0.55f) 6 else 1) else r.nextInt(6)
+        val horns = mean && r.nextFloat() < 0.75f
+        val dripR = if (mean) 1f else r.nextFloat(); val hatchR = r.nextFloat(); val spotsR = r.nextFloat(); val squigR = r.nextFloat(); val hlR = r.nextFloat()
         val blueR = r.nextFloat()
         val jit = Array(3) { FloatArray(24) { r.nextFloat() * 2 - 1 } }
         val w = 0.78f + r.nextFloat() * 0.22f
@@ -82,14 +87,15 @@ class DoodleRenderer(private val density: Float) {
 
     private fun layout(w: Int, h: Int) {
         val s = set
-        val k = "$w:$h:${s.sizeDp}:${s.crowding}:${s.rows}:${s.seed}:${s.blueAmount}"
+        val k = "$w:$h:${s.sizeDp}:${s.crowding}:${s.rows}:${s.seed}:${s.blueAmount}:${s.bassBoost}:${s.bassZone}:${s.mean > 0f}"
         if (k == key) return
         key = k
         val r = Random(s.seed)
         val pool = List(24) { Monster(r) }
-        pool.forEach { m ->
-            m.blue = m.blueR < s.blueAmount
-            m.tone = intArrayOf(1, 2, 3, 4, 1, 2)[(m.blueR * 997).toInt() % 6]
+        val meanPool = List(8) { Monster(r, mean = true) }
+        (pool + meanPool).forEach { m ->
+            m.blue = m.blueR < s.blueAmount * (if (m.mean) 0.6f else 1f)
+            m.tone = if (m.mean) (if (m.blueR > 0.5f) 0 else 1) else intArrayOf(1, 2, 3, 4, 1, 2)[(m.blueR * 997).toInt() % 6]
             for (v in 0 until 3) m.bodies[v] = body(m, v)
             m.drips = dripPath(m)
         }
@@ -99,11 +105,17 @@ class DoodleRenderer(private val density: Float) {
         for (row in rows - 1 downTo 0) {
             val sz = size * (1f - 0.12f * row)
             val sp = sz * 0.66f / s.crowding.coerceIn(0.4f, 2f)
-            val n = (w / sp).toInt() + 2
-            val off = if (row % 2 == 1) sp * 0.5f else 0f
-            for (i in 0 until n) {
-                val x = i * sp + off - sp * 0.3f
-                out += Slot(pool[(i * 3 + row * 7 + i / 5) % pool.size], x / w, row, sz)
+            var x = (if (row % 2 == 1) sp * 0.5f else 0f) - sp * 0.3f
+            var i = 0
+            while (x < w + sp) {
+                // bass end: bigger, meaner creatures (spaced out to match their size)
+                val bz = s.bassZone.coerceIn(0.01f, 1f)
+                val inBass = (1f - x / w / bz).coerceIn(0f, 1f)
+                val grow = 1f + s.bassBoost * inBass.pow(0.7f)
+                val m = if (s.mean > 0f && inBass > 0.05f && (i + row) % 3 != 2 || inBass > 0.5f && s.mean > 0f) meanPool[(i * 5 + row * 3) % meanPool.size]
+                    else pool[(i * 3 + row * 7 + i / 5) % pool.size]
+                out += Slot(m, x / w, row, sz * grow)
+                x += sp * (1f + (grow - 1f) * 0.8f); i++
             }
         }
         slots = out
@@ -241,6 +253,18 @@ class DoodleRenderer(private val density: Float) {
         val body = m.bodies[if (s.boil > 0f) boilV else 0] ?: return
         c.save(); c.translate(x, y); c.scale(size * sx, size * sy); c.rotate(m.tilt)
         val u = 1f / size
+        if (m.horns && s.mean > 0f) {
+            val hs = 0.7f + 0.3f * s.mean
+            for (sgn in intArrayOf(-1, 1)) {
+                tmp.reset()
+                tmp.moveTo(sgn * 0.14f * m.w, -0.9f * m.hgt)
+                tmp.quadTo(sgn * 0.46f * m.w, -1.0f * m.hgt, sgn * 0.4f * m.w, -(1.0f + 0.34f * hs) * m.hgt)
+                tmp.quadTo(sgn * 0.3f * m.w, -1.06f * m.hgt, sgn * 0.02f * m.w, -0.97f * m.hgt)
+                tmp.close()
+                fill.color = CartoonKit.shade(GREYS[5], max(shadeK, 0.75f)); c.drawPath(tmp, fill)
+                stroke.strokeWidth = ink * u; c.drawPath(tmp, stroke)
+            }
+        }
         fill.color = CartoonKit.shade(col.first, shadeK); c.drawPath(body, fill)
         val lightCol = col.second
 
@@ -293,7 +317,22 @@ class DoodleRenderer(private val density: Float) {
                     fill.color = INK; rect.set(ex - er * .45f + look * er * .2f, ey - er * .75f, ex + er * .45f + look * er * .2f, ey + er * .75f); c.drawOval(rect, fill)
                     fill.color = Color.WHITE; c.drawCircle(ex - er * .12f + look * er * .3f, ey - er * .35f, er * .16f, fill)
                 }
-                else -> {
+                else -> if (m.mean && s.mean > 0f) {
+                    val eR = er * 1.15f
+                    fill.color = CartoonKit.shade(Color.rgb(236, 232, 214), max(shadeK, 0.8f)); c.drawCircle(ex, ey, eR, fill)
+                    fill.color = INK; c.drawCircle(ex + look * eR * .35f, ey + eR * .25f, eR * .3f, fill)
+                    // eyelid slanting down toward the middle → a glare
+                    val inner = if (ex < 0f) 1f else -1f
+                    val slant = 0.55f * s.mean.coerceAtMost(1.5f)
+                    c.save(); tmp.reset(); tmp.addCircle(ex, ey, eR, Path.Direction.CW); c.clipPath(tmp)
+                    tmp.reset(); tmp.moveTo(ex - inner * eR * 1.2f, ey - eR * (0.75f - slant * 0.1f)); tmp.lineTo(ex + inner * eR * 1.2f, ey - eR * (0.1f - slant * 0.5f))
+                    tmp.lineTo(ex + inner * eR * 1.2f, ey - eR * 1.3f); tmp.lineTo(ex - inner * eR * 1.2f, ey - eR * 1.3f); tmp.close()
+                    fill.color = CartoonKit.shade(col.first, shadeK * 0.8f); c.drawPath(tmp, fill); c.restore()
+                    c.drawCircle(ex, ey, eR, stroke)
+                    stroke.strokeWidth = ink * 1.5f * u
+                    c.drawLine(ex - inner * eR * 1.15f, ey - eR * (1.05f - slant * 0.1f), ex + inner * eR * 1.2f, ey - eR * (0.35f - slant * 0.5f), stroke)
+                    stroke.strokeWidth = ink * 0.75f * u
+                } else {
                     fill.color = CartoonKit.shade(if (m.blue && i % 2 == 0) lightCol else GREYS[5], max(shadeK, 0.8f)); c.drawCircle(ex, ey, er, fill)
                     c.drawCircle(ex, ey, er, stroke)
                     fill.color = INK; c.drawCircle(ex + look * er * .4f, ey + er * .1f, er * .5f, fill)
@@ -320,6 +359,20 @@ class DoodleRenderer(private val density: Float) {
                 tmp.reset(); tmp.moveTo(-mw, my + .03f)
                 for (t in 0 until 4) tmp.quadTo(-mw + (t + .5f) * mw * .5f, my + (if (t % 2 == 1) .06f else 0f) * (1 + mo), -mw + (t + 1) * mw * .5f, my + .03f)
                 c.drawPath(tmp, stroke)
+            }
+            6 -> {
+                val fw = mw * 1.35f; val dep = .2f * mo + .06f
+                tmp.reset(); tmp.moveTo(-fw, my - .02f); tmp.quadTo(0f, my + .05f, fw, my - .02f)
+                tmp.quadTo(fw * .8f, my + dep, 0f, my + dep); tmp.quadTo(-fw * .8f, my + dep, -fw, my - .02f); tmp.close()
+                fill.color = Color.rgb(40, 6, 10); c.drawPath(tmp, fill); c.drawPath(tmp, stroke)
+                fill.color = GREYS[5]
+                for (sgn in intArrayOf(-1, 1)) {           // two long fangs
+                    tmp.reset(); tmp.moveTo(sgn * fw * .55f, my + .005f); tmp.lineTo(sgn * fw * .25f, my + .015f); tmp.lineTo(sgn * fw * .42f, my + .02f + .11f * (.6f + mo * .6f)); tmp.close()
+                    c.drawPath(tmp, fill); stroke.strokeWidth = ink * .45f * u; c.drawPath(tmp, stroke); stroke.strokeWidth = ink * .75f * u
+                }
+                tmp.reset(); tmp.moveTo(-fw * .2f, my + dep - .005f)      // small bottom teeth
+                for (k in 0 until 4) { tmp.lineTo(-fw * .2f + (k + .5f) * fw * .1f, my + dep - .045f); tmp.lineTo(-fw * .2f + (k + 1) * fw * .1f, my + dep - .005f) }
+                tmp.close(); c.drawPath(tmp, fill)
             }
             else -> {
                 fill.color = if (m.blue) GREYS[4] else lightCol

@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var labyrinthCard: View
     private lateinit var doodleCard: View
     private lateinit var crowdCard: View
+    private lateinit var chromeCard: View
     private lateinit var shapesCard: View
     private lateinit var snowCard: View
     private lateinit var eqView: EqCurveView
@@ -215,6 +216,7 @@ class MainActivity : Activity() {
         labyrinthCard.visibility = if (prefs.style == VizStyle.LABYRINTH) View.VISIBLE else View.GONE
         doodleCard.visibility = if (prefs.style == VizStyle.DOODLE) View.VISIBLE else View.GONE
         crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
+        chromeCard.visibility = if (prefs.style == VizStyle.CHROME) View.VISIBLE else View.GONE
         snowCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)) View.VISIBLE else View.GONE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
@@ -445,6 +447,9 @@ class MainActivity : Activity() {
             fSlider(this, "Share of accent-coloured creatures", "dm_blue", 0f, 1f, d.blueAmount)
             fSlider(this, "Detail (drips, hatching, spots, shine)", "dm_detail", 0f, 1.5f, d.detail)
             fSlider(this, "Back-row brightness", "dm_back", 0.2f, 1f, d.backShade)
+            fSlider(this, "Bass creatures: extra size", "dm_bboost", 0f, 1.5f, d.bassBoost)
+            fSlider(this, "Bass creatures: how wide the bass zone is", "dm_bzone", 0.05f, 0.6f, d.bassZone)
+            fSlider(this, "Bass creatures: meanness (horns, glare, fangs)", "dm_mean", 0f, 1.5f, d.mean)
             addView(pill("New monsters", primary = false) { prefs.setF("dm_seed", prefs.f("dm_seed", 5f) + 1f) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         }
@@ -465,10 +470,34 @@ class MainActivity : Activity() {
             fSlider(this, "Blink on hi-hats", "cr_blink", 0f, 3f, d.blink)
             fSlider(this, "Hats, hair & shades", "cr_acc", 0f, 1f, d.accessories)
             fSlider(this, "Colour tint (Rainbow / Album modes)", "cr_tint", 0f, 1f, d.tint)
+            fSlider(this, "Bass faces: extra size", "cr_bboost", 0f, 1.2f, d.bassBoost)
+            fSlider(this, "Bass faces: how wide the bass zone is", "cr_bzone", 0.05f, 0.6f, d.bassZone)
+            fSlider(this, "Bass faces scowl (0 = off)", "cr_mean", 0f, 1f, d.mean)
             addView(pill("New crowd", primary = false) { prefs.setF("cr_seed", prefs.f("cr_seed", 11f) + 1f) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         }
         root.addView(crowdCard)
+        chromeCard = card("Liquid chrome") {
+            val d = ChromeSettings()
+            addView(check("Pink & orange film (the theme's own colours)", prefs.b("ch_own", true)) { prefs.setB("ch_own", it) })
+            fSlider(this, "Number of drips", "ch_drips", 4f, 30f, 12f)
+            fSlider(this, "Drip thickness", "ch_width", 0.5f, 2f, d.dripWidth)
+            fSlider(this, "How far drips run with their band", "ch_reach", 0.2f, 2.5f, d.reach)
+            fSlider(this, "Sheet thickness along the top", "ch_mass", 0.2f, 3f, d.mass)
+            fSlider(this, "Sheet sags over loud bands", "ch_sag", 0f, 2.5f, d.sag)
+            fSlider(this, "Viscosity (runny … syrupy)", "ch_visc", 0.3f, 2.5f, d.viscosity)
+            fSlider(this, "Drops breaking off on kicks", "ch_drops", 0f, 3f, d.drops)
+            fSlider(this, "Gravity", "ch_grav", 0.2f, 3f, d.gravity)
+            fSlider(this, "Body (crystal clear … liquid metal)", "ch_clar", 0f, 1f, d.clarity)
+            fSlider(this, "Studio reflections", "ch_refl", 0f, 2f, d.reflections)
+            fSlider(this, "Sharp highlights", "ch_spec", 0f, 2f, d.highlights)
+            fSlider(this, "Iridescent film", "ch_irid", 0f, 2f, d.iridescence)
+            fSlider(this, "Film colour shift", "ch_ishift", 0f, 1f, d.iridShift)
+            fSlider(this, "Sheet undulation", "ch_roll", 0f, 2f, d.roll)
+            fSlider(this, "Dark glass edges", "ch_edge", 0f, 1.5f, d.edgeDark)
+            fSlider(this, "Shadow on the screen behind", "ch_shadow", 0f, 1.5f, d.shadow)
+        }
+        root.addView(chromeCard)
         snowCard = card("Snow off the peaks") {
             addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
             fSlider(this, "Amount", "snow_amt", 0f, 4f, 1f)

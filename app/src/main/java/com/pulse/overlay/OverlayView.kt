@@ -104,6 +104,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     val labyrinth = ReactionRenderer(resources.displayMetrics.density, turingLook = false)
     val doodle = DoodleRenderer(resources.displayMetrics.density)
     val crowd = CrowdRenderer(resources.displayMetrics.density)
+    val chromeSettings = ChromeSettings()
+    private var chrome: ChromeRenderer? = null
+    private var chromeFailed = false
     val snow = SnowSettings()
 
     /** 0 = smooth, 1 = instant: how tightly the drawing follows the analysed audio. */
@@ -253,6 +256,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.TURING -> turing.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome)
             VizStyle.LABYRINTH -> labyrinth.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome)
             VizStyle.DOODLE -> doodle.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
+            VizStyle.CHROME -> drawChrome(canvas, dt)
             VizStyle.CROWD -> crowd.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
@@ -802,6 +806,26 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         canvas.drawRenderNode(node)
         canvas.restore()
         return true
+    }
+
+    // ---------------------------------------------------------------- liquid chrome
+
+    private fun drawChrome(canvas: Canvas, dt: Float) {
+        if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated || chromeFailed) { drawMatter(canvas, dt); return }
+        drawChrome33(canvas, dt)
+    }
+
+    @TargetApi(33)
+    private fun drawChrome33(canvas: Canvas, dt: Float) {
+        try {
+            val r = chrome ?: ChromeRenderer(density).also { chrome = it }
+            r.set = chromeSettings
+            r.draw(canvas, width, height, dt, shown, levelNow, beatNow, sizeFraction,
+                if (palActive && !monochrome) pal.copyOf() else null, monochrome)
+        } catch (e: RuntimeException) {
+            chromeFailed = true
+            android.util.Log.e("PulseOverlay", "Liquid chrome shader failed", e)
+        }
     }
 
     // ---------------------------------------------------------------- liquid obsidian
