@@ -21,7 +21,7 @@ import kotlin.random.Random
 enum class ClockLook(val label: String) {
     NEON("Neon glow"), GLASS("Glass"), LIQUID("Liquid obsidian"), CHROME("Chrome"), GRAIN("Salt grains"),
     HUD("Terrain HUD"), TRAIL("Light trails"), LINE("Line drawing"), TURING("Turing"), MAZE("Labyrinth"),
-    DOODLE("Doodle"), INK("Ink");
+    DOODLE("Doodle"), INK("Ink"), CRYSTAL("Crystal glass");
 
     companion object {
         fun forStyle(s: VizStyle) = when (s) {
@@ -37,12 +37,21 @@ enum class ClockLook(val label: String) {
             VizStyle.LABYRINTH -> MAZE
             VizStyle.DOODLE -> DOODLE
             VizStyle.CROWD -> INK
+            VizStyle.CONTOUR -> HUD
         }
+    }
+
+    private fun drawDate(canvas: Canvas, cx: Float, y: Float, size: Float, now: Date, colour: Int) {
+        text.textSize = size * 0.2f; text.letterSpacing = 0.14f; text.textAlign = Paint.Align.CENTER
+        text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); text.color = colour; text.alpha = 210
+        text.setShadowLayer(8f * density, 0f, 0f, Color.argb(160, 90, 150, 255))
+        canvas.drawText(dateFmt.format(now), cx, y, text)
+        text.clearShadowLayer(); text.alpha = 255
     }
 }
 
 class ClockSettings {
-    var look = -1             // -1 = match the visualiser theme, else ClockLook ordinal
+    var look = ClockLook.CRYSTAL.ordinal   // -1 = match the visualiser theme, else ClockLook ordinal
     var h24 = true
     var seconds = false
     var date = true
@@ -77,12 +86,28 @@ class ClockRenderer(private val density: Float) {
         else -> Typeface.create("sans-serif-black", Typeface.NORMAL)
     }
 
-    /** Draws centred on (cx, cy = time baseline centre). Returns the height used. */
-    fun draw(canvas: Canvas, cx: Float, cy: Float, style: VizStyle, level: Float, beat: Float, colorAt: (Float) -> Int, mono: Boolean) {
+    private var crystal: CrystalGlyphs? = null
+    private var crystalFailed = false
+
+    /** Draws centred on (cx, cy = time baseline centre). */
+    fun draw(canvas: Canvas, cx: Float, cy: Float, style: VizStyle, level: Float, beat: Float, colorAt: (Float) -> Int, mono: Boolean,
+             bands: FloatArray = FloatArray(0), dt: Float = 0.016f) {
         val s = set
-        val look = if (s.look in ClockLook.entries.indices) ClockLook.entries[s.look] else ClockLook.forStyle(style)
+        var look = if (s.look in ClockLook.entries.indices) ClockLook.entries[s.look] else ClockLook.forStyle(style)
         val now = Date()
         val t = (if (s.h24) timeFmt24 else timeFmt12).format(now) + if (s.seconds) secFmt.format(now) else ""
+        if (look == ClockLook.CRYSTAL) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && !crystalFailed) {
+                try {
+                    val cr = crystal ?: CrystalGlyphs(density).also { crystal = it }
+                    canvas.save(); val sc = 1f + beat * 0.04f * s.pulse; canvas.scale(sc, sc, cx, cy)
+                    cr.draw(canvas, t, cx, cy, s.sizeDp * density, level, beat, bands, colorAt, mono, dt)
+                    if (s.date) drawDate(canvas, cx, cy + s.sizeDp * density * 0.78f, s.sizeDp * density, now, Color.rgb(190, 215, 255))
+                    canvas.restore(); return
+                } catch (e: RuntimeException) { crystalFailed = true; canvas.restore() }
+            }
+            look = ClockLook.GLASS
+        }
         val size = s.sizeDp * density
         val col = { u: Float -> if (mono) Color.WHITE else colorAt(u) }
         text.typeface = face(look); text.textSize = size; text.textAlign = Paint.Align.LEFT
@@ -204,7 +229,7 @@ class ClockRenderer(private val density: Float) {
                 canvas.drawPath(path, p)
             }
         }
-        // date line in a quieter version of the same look
+        // date line in a quieter version of the same look (handled by drawDate for crystal)
         if (s.date) {
             text.textSize = size * 0.2f; text.letterSpacing = 0.12f
             text.typeface = if (look == ClockLook.HUD) Typeface.MONOSPACE else Typeface.create("sans-serif-medium", Typeface.NORMAL)

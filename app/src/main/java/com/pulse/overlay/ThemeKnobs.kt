@@ -23,6 +23,13 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         backShade = p.f("dm_back", d.backShade); ownColours = p.b("dm_own", d.ownColours); seed = p.f("dm_seed", 5f).toInt()
         bassBoost = p.f("dm_bboost", d.bassBoost); bassZone = p.f("dm_bzone", d.bassZone); mean = p.f("dm_mean", d.mean)
     }
+    contourSettings.apply {
+        val d = ContourSettings()
+        lines = p.f("ct_lines", d.lines); lineWeight = p.f("ct_lw", d.lineWeight); scale = p.f("ct_scale", d.scale); warp = p.f("ct_warp", d.warp)
+        flow = p.f("ct_flow", d.flow); depth = p.f("ct_depth", d.depth); area = p.f("ct_area", d.area); reach = p.f("ct_reach", d.reach)
+        edge = p.f("ct_edge", d.edge); terrace = p.f("ct_terr", d.terrace); glow = p.f("ct_glow", d.glow); cellDp = p.f("ct_cell", d.cellDp)
+        ownColours = p.b("ct_own", d.ownColours)
+    }
     chromeSettings.apply {
         val d = ChromeSettings()
         drips = p.f("ch_drips", 12f).toInt(); dripWidth = p.f("ch_width", d.dripWidth); reach = p.f("ch_reach", d.reach)

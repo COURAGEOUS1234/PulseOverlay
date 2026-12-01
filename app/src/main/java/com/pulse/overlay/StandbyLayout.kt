@@ -16,12 +16,14 @@ class StandbyLayout(context: Context, private val prefs: Prefs) : FrameLayout(co
     private val processor = VisualizerService.liveProcessor ?: SpectrumProcessor(bandCount = 128)
     val viz = OverlayView(context, processor)
     private val clock = ClockRenderer(resources.displayMetrics.density)
+    private var lastNs = 0L
     private val clockView = object : View(context) {
         override fun onDraw(canvas: Canvas) {
             if (viz.albumPalette !== VisualizerService.livePalette) viz.albumPalette = VisualizerService.livePalette
             if (prefs.b("sb_clock", true)) {
                 val y = height * when (prefs.f("sb_pos", 0f).toInt()) { 1 -> 0.42f; 2 -> 0.3f; else -> 0.17f }
-                clock.draw(canvas, width / 2f, y, viz.style, processor.level, processor.beat, viz::accent, viz.monochrome)
+                val now = System.nanoTime(); val dt = if (lastNs == 0L) 0.016f else ((now - lastNs) / 1e9f).coerceAtMost(0.1f); lastNs = now
+                clock.draw(canvas, width / 2f, y, viz.style, processor.level, processor.beat, viz::accent, viz.monochrome, processor.bands, dt)
             }
             postInvalidateOnAnimation()
         }
@@ -53,7 +55,7 @@ class StandbyLayout(context: Context, private val prefs: Prefs) : FrameLayout(co
         viz.diagnostics = false
         viz.albumPalette = VisualizerService.livePalette
         clock.set.apply {
-            look = prefs.f("sb_look", -1f).toInt(); h24 = prefs.b("sb_24h", android.text.format.DateFormat.is24HourFormat(context))
+            look = prefs.f("sb_look", ClockLook.CRYSTAL.ordinal.toFloat()).toInt(); h24 = prefs.b("sb_24h", android.text.format.DateFormat.is24HourFormat(context))
             seconds = prefs.b("sb_sec", false); date = prefs.b("sb_date", true)
             sizeDp = prefs.f("sb_csize", 84f); pulse = prefs.f("sb_pulse", 1f)
         }

@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var doodleCard: View
     private lateinit var crowdCard: View
     private lateinit var chromeCard: View
+    private lateinit var contourCard: View
     private lateinit var shapesCard: View
     private lateinit var snowCard: View
     private lateinit var eqView: EqCurveView
@@ -217,6 +218,7 @@ class MainActivity : Activity() {
         doodleCard.visibility = if (prefs.style == VizStyle.DOODLE) View.VISIBLE else View.GONE
         crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
         chromeCard.visibility = if (prefs.style == VizStyle.CHROME) View.VISIBLE else View.GONE
+        contourCard.visibility = if (prefs.style == VizStyle.CONTOUR) View.VISIBLE else View.GONE
         snowCard.visibility = View.VISIBLE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
@@ -498,6 +500,23 @@ class MainActivity : Activity() {
             fSlider(this, "Shadow on the screen behind", "ch_shadow", 0f, 1.5f, d.shadow)
         }
         root.addView(chromeCard)
+        contourCard = card("Contour lines") {
+            val d = ContourSettings()
+            addView(check("Grey, blue & black (the theme's own colours)", prefs.b("ct_own", true)) { prefs.setB("ct_own", it) })
+            fSlider(this, "Line density", "ct_lines", 30f, 260f, d.lines)
+            fSlider(this, "Line thickness", "ct_lw", 0.4f, 3f, d.lineWeight)
+            fSlider(this, "Feature size (fine … broad)", "ct_scale", 0.4f, 3f, d.scale)
+            fSlider(this, "Marbling (how much it swirls)", "ct_warp", 0f, 4f, d.warp)
+            fSlider(this, "Drift speed while music plays", "ct_flow", 0f, 3f, d.flow)
+            fSlider(this, "Loud bands sink into blue, then black", "ct_depth", 0f, 2f, d.depth)
+            fSlider(this, "Area (share of screen height)", "ct_area", 0.1f, 1f, d.area)
+            fSlider(this, "How high the music lifts it", "ct_reach", 0.2f, 2.5f, d.reach)
+            fSlider(this, "Organic top edge", "ct_edge", 0f, 2f, d.edge)
+            fSlider(this, "Terraced shading", "ct_terr", 0f, 2f, d.terrace)
+            fSlider(this, "Glowing zone edges", "ct_glow", 0f, 1.5f, d.glow)
+            fSlider(this, "Detail (finer = heavier on the phone)", "ct_cell", 2f, 6f, d.cellDp)
+        }
+        root.addView(contourCard)
         snowCard = card("Snow off the peaks") {
             addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
             fSlider(this, "Amount", "snow_amt", 0f, 4f, 1f)
@@ -612,7 +631,7 @@ class MainActivity : Activity() {
         tab.addView(card("Clock") {
             addView(check("Show clock", prefs.b("sb_clock", true)) { prefs.setB("sb_clock", it) })
             addView(label("Clock style"))
-            addView(choiceRow("sb_look", -1, listOf("Match the theme") + ClockLook.entries.map { it.label }, offset = 1))
+            addView(choiceRow("sb_look", ClockLook.CRYSTAL.ordinal, listOf("Match the theme") + ClockLook.entries.map { it.label }, offset = 1))
             addView(label("Position"))
             addView(choiceRow("sb_pos", 0, listOf("Top", "Centre", "Upper third")))
             fSlider(this, "Clock size", "sb_csize", 40f, 160f, 84f)

@@ -105,6 +105,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     val doodle = DoodleRenderer(resources.displayMetrics.density)
     val crowd = CrowdRenderer(resources.displayMetrics.density)
     val chromeSettings = ChromeSettings()
+    val contourSettings = ContourSettings()
+    private var contour: ContourRenderer? = null
+    private var contourFailed = false
     private var chrome: ChromeRenderer? = null
     private var chromeFailed = false
     val snow = SnowSettings()
@@ -257,6 +260,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.LABYRINTH -> labyrinth.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome)
             VizStyle.DOODLE -> doodle.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.CHROME -> drawChrome(canvas, dt)
+            VizStyle.CONTOUR -> drawContour(canvas, dt)
             VizStyle.CROWD -> crowd.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
@@ -811,6 +815,25 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         canvas.drawRenderNode(node)
         canvas.restore()
         return true
+    }
+
+    // ---------------------------------------------------------------- contour lines
+
+    private fun drawContour(canvas: Canvas, dt: Float) {
+        if (Build.VERSION.SDK_INT < 33 || !canvas.isHardwareAccelerated || contourFailed) { labyrinth.draw(canvas, width, height, dt, shown, levelNow, beatNow, ::colorAt, monochrome); return }
+        drawContour33(canvas, dt)
+    }
+
+    @TargetApi(33)
+    private fun drawContour33(canvas: Canvas, dt: Float) {
+        try {
+            val r = contour ?: ContourRenderer(density).also { contour = it }
+            r.set = contourSettings
+            r.draw(canvas, width, height, dt, shown, levelNow, ::colorAt, monochrome)
+        } catch (e: RuntimeException) {
+            contourFailed = true
+            android.util.Log.e("PulseOverlay", "Contour shader failed", e)
+        }
     }
 
     // ---------------------------------------------------------------- liquid chrome
