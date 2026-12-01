@@ -68,19 +68,21 @@ class StreaksRenderer(private val density: Float) {
         for (i in 0 until count) {
             val depth = i / (count - 1f)                    // 0 bottom … 1 top line
             val y0 = hf - 6f * density - i * gap
-            val fall = (1f - depth).pow(0.6f)
+            val fall = 0.35f + 0.65f * depth                 // higher lines bend more → lines never cross
             val pulsePos = ((time * 0.25f + i * 0.137f) % 1.3f) - 0.15f
             var px = 0f; var py = 0f
             for (j in 0..segs) {
                 val x = wf * j / segs
                 val e = glow[j]
-                val wobble = sin(x * 0.011f + time * 1.7f + i * 0.6f) * 3f * density * (0.4f + level)
+                // gentle two-sine drift, always smaller than the line gap so neighbours never touch
+                val wobble = (sin(x * 0.009f + time * 1.3f + i * 0.12f) * 0.6f + sin(x * 0.023f - time * 0.9f + i * 0.07f) * 0.4f) *
+                    min(3f * density * (0.4f + level), gap * 0.35f)
                 val y = y0 - e * amp * fall - wobble
                 if (j > 0) {
                     base[bn] = px; base[bn + 1] = py; base[bn + 2] = x; base[bn + 3] = y; bn += 4
                     val u = j / segs.toFloat()
                     val pulse = set.highlights * exp(-((u - pulsePos) / 0.06f).pow(2)) * (0.3f + level)
-                    val lit = ((e - set.threshold) / (1f - set.threshold)).coerceIn(0f, 1f) * (1f - depth * 0.5f) + pulse + beat * 0.15f * fall
+                    val lit = ((e - set.threshold) / (1f - set.threshold)).coerceIn(0f, 1f) * (1f - depth * 0.35f) + pulse + beat * 0.15f
                     if (lit > 0.04f) {
                         val b = (lit.coerceAtMost(0.999f) * BUCKETS).toInt().coerceIn(0, BUCKETS - 1)
                         val arr = lines[b]; val c = n[b]
