@@ -21,6 +21,8 @@ class EqCurveView(context: Context, private val accent: Int, private val onChang
     var bands = 16
         set(v) { field = v; invalidate() }
     val gains = FloatArray(64)
+    var selected = 0
+        set(v) { field = v; invalidate() }
     private val d = resources.displayMetrics.density
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF; strokeWidth = d }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -45,7 +47,8 @@ class EqCurveView(context: Context, private val accent: Int, private val onChang
         for (i in 0 until bands) {
             val x = (i + 0.5f) * slot
             val y = yFor(gains[i])
-            bar.color = accent; bar.alpha = 90
+            bar.color = if (i == selected) Color.WHITE else accent
+            bar.alpha = if (i == selected) 230 else 90
             canvas.drawLine(x, mid(), x, y, bar)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
@@ -73,6 +76,7 @@ class EqCurveView(context: Context, private val accent: Int, private val onChang
                 }
                 gains[i] = g
                 lastBand = i
+                selected = i
                 invalidate()
                 onChange(gains)
             }

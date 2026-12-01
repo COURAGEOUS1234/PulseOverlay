@@ -9,8 +9,11 @@ class MatterSettings {
     var wobble = 1f         // bobbing of each blob
     var pores = 28          // morphing cells punched through (0 … 60)
     var poreSize = 1f
-    var rim = 0.6f          // how pale the outer layer is (0 = same as core, 1 = white)
+    var rim = 0.6f          // classic: outer-layer paleness · foam: hole rim thickness
     var floor = 1f          // height of the base the blobs grow from
+    var shadow = 0.8f       // dark grey ring foam beside the mass (0 = none)
+    var gloss = 1f          // porcelain shine
+    var tint = 0.3f         // how strongly colour modes tint the porcelain
 }
 
 /** Snow off the bar peaks (live). */

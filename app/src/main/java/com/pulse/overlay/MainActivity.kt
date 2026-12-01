@@ -379,22 +379,30 @@ class MainActivity : Activity() {
             fSlider(this, "Gooeyness (how readily blobs fuse)", "m_goo", 0.5f, 2f, 1f)
             fSlider(this, "Flow speed", "m_flow", 0f, 3f, 1f)
             fSlider(this, "Wobble", "m_wob", 0f, 3f, 1f)
-            fSlider(this, "Pores (cells)", "m_pores", 0f, 60f, 28f)
-            fSlider(this, "Pore size", "m_psize", 0.3f, 3f, 1f)
-            fSlider(this, "Rim paleness", "m_rim", 0f, 1f, 0.6f)
+            fSlider(this, "Holes (amount)", "m_pores", 0f, 60f, 28f)
+            fSlider(this, "Hole size", "m_psize", 0.4f, 2.5f, 1f)
+            fSlider(this, "Hole rim thickness", "m_rim", 0.2f, 1.4f, 0.6f)
             fSlider(this, "Base height", "m_floor", 0f, 3f, 1f)
+            fSlider(this, "Dark ring foam beside it", "m_shadow", 0f, 1f, 0.8f)
+            fSlider(this, "Porcelain gloss", "m_gloss", 0f, 2f, 1f)
+            fSlider(this, "Colour tint (Rainbow / Album modes)", "m_tint", 0f, 1f, 0.3f)
         }
         root.addView(matterCard)
         streaksCard = card("Streaks") {
-            fSlider(this, "Number of streaks", "st_count", 3f, 80f, 28f)
-            fSlider(this, "Streak thickness", "st_thick", 0.3f, 12f, 2f)
-            fSlider(this, "Height variation between strands", "st_space", 0f, 2.5f, 1.6f)
+            fSlider(this, "Number of strands", "st_count2", 3f, 120f, 60f)
+            fSlider(this, "Strand thickness", "st_thick2", 0.3f, 12f, 0.8f)
+            fSlider(this, "Strand separation: none ← → high", "st_sep", 0f, 4f, 1.6f)
+            fSlider(this, "Separation gradient: even ← → concentrated at the back", "st_curve", 0.3f, 3f, 1f)
+            fSlider(this, "Peak strand height", "st_peak", 0.05f, 0.9f, 0.35f)
             fSlider(this, "Height response to the sound", "st_amp", 0.2f, 2.5f, 1f)
             fSlider(this, "Responsiveness", "st_resp", 0f, 1f, 0.7f)
             fSlider(this, "Flow / pulse speed", "st_flow", 0f, 3f, 1f)
-            fSlider(this, "Light-up threshold", "st_thr", 0f, 0.9f, 0.25f)
-            fSlider(this, "Dark base lines", "st_base", 0f, 1f, 0.35f)
+            fSlider(this, "Glow threshold", "st_thr2", 0f, 0.9f, 0.2f)
+            fSlider(this, "Glow when quiet", "st_base2", 0f, 1f, 0.18f)
             fSlider(this, "Running highlights", "st_hl", 0f, 2f, 1f)
+            fSlider(this, "Lift off the bottom", "st_lift", 0f, 0.6f, 0.15f)
+            fSlider(this, "Floor reflection", "st_refl", 0f, 1f, 0.5f)
+            fSlider(this, "Depth skew (3D ribbon)", "st_skew", 0f, 2f, 0.5f)
         }
         root.addView(streaksCard)
         shapesCard = card("Shapes") {
@@ -403,7 +411,8 @@ class MainActivity : Activity() {
             fSlider(this, "Line thickness", "sh_stroke", 1f, 18f, 6f)
             fSlider(this, "Pattern area (share of screen height)", "sh_area2", 0.15f, 1f, 0.5f)
             fSlider(this, "How high the sound reaches", "sh_height", 0.3f, 2.5f, 1f)
-            fSlider(this, "Vanish speed as the wave recedes", "sh_fade", 0.2f, 3f, 1f)
+            fSlider(this, "Draw-on speed as the wave arrives", "sh_draw", 0.2f, 3f, 1f)
+            fSlider(this, "Undraw speed as the wave recedes", "sh_fade", 0.2f, 3f, 1f)
             fSlider(this, "Throb on kicks", "sh_pulse", 0f, 2f, 0.4f)
             addView(pill("New pattern layout", primary = false) { prefs.setF("sh_seed", (prefs.f("sh_seed", 21f) + 1f)) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
@@ -494,7 +503,7 @@ class MainActivity : Activity() {
             }
             addView(TextView(this@MainActivity).apply { text = "Bands"; textSize = 13f; setTextColor(MUTED) })
             addView(row)
-            eqView = EqCurveView(this@MainActivity, ACCENT) { g -> prefs.setGains(eqView.bands, g) }
+            eqView = EqCurveView(this@MainActivity, ACCENT) { g -> prefs.setGains(eqView.bands, g); selectBand(eqView.selected) }
             addView(eqView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)))
             val presets = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
             SoundEngine.PRESETS.forEach { (name, fn) ->
@@ -511,8 +520,30 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             }
             addView(HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(10), 0, 0); addView(presets) })
+            // Individual band: pick with ◀ ▶ (or tap the curve), then set it exactly.
+            val bandRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0) }
+            bandRow.addView(pill("◀", primary = false) { selectBand(selBand - 1) }, LinearLayout.LayoutParams(dp(52), dp(40)))
+            bandLabel = TextView(this@MainActivity).apply { textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }
+            bandRow.addView(bandLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            bandRow.addView(pill("▶", primary = false) { selectBand(selBand + 1) }, LinearLayout.LayoutParams(dp(52), dp(40)))
+            addView(bandRow)
+            bandSlider = slider(-12f, 12f, 0f) { v -> setBandGain(v) }
+            addView(bandSlider)
+            val fine = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            fine.addView(pill("−0.5 dB", primary = false) { setBandGain(eqView.gains[selBand] - 0.5f, moveSlider = true) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
+            fine.addView(pill("0 dB", primary = false) { setBandGain(0f, moveSlider = true) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
+            fine.addView(pill("+0.5 dB", primary = false) { setBandGain(eqView.gains[selBand] + 0.5f, moveSlider = true) }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(fine)
+            addView(pill("Reset EQ (all bands + preamp to 0)", primary = false) {
+                eqView.gains.fill(0f); eqView.invalidate()
+                prefs.setGains(eqView.bands, eqView.gains)
+                prefs.putSound { putFloat("eq_preamp", 0f) }
+                preampSlider.progress = 50
+                selectBand(selBand)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
             addView(label("Preamp (dB)"))
-            addView(slider(-12f, 12f, st.preamp) { v -> prefs.putSound { putFloat("eq_preamp", v) } })
+            preampSlider = slider(-12f, 12f, st.preamp) { v -> prefs.putSound { putFloat("eq_preamp", v) } }
+            addView(preampSlider)
         })
         tab.addView(card("Effects") {
             addView(label("Bass boost"))
@@ -550,7 +581,35 @@ class MainActivity : Activity() {
         st.gains.copyInto(eqView.gains)
         eqView.bands = bands
         bandChips.forEachIndexed { i, c -> styleChip(c, listOf(8, 16, 32, 64)[i] == bands) }
+        selectBand(0)
         return tab
+    }
+
+    private var selBand = 0
+    private lateinit var bandLabel: TextView
+    private lateinit var bandSlider: SeekBar
+    private lateinit var preampSlider: SeekBar
+
+    private fun bandHz(i: Int, n: Int) = 32f * Math.pow(16000.0 / 32.0, ((i + 0.5) / n)).toFloat()
+
+    private fun selectBand(i: Int) {
+        val n = eqView.bands
+        selBand = (i + n) % n
+        eqView.selected = selBand
+        val hz = bandHz(selBand, n)
+        val g = eqView.gains[selBand]
+        bandLabel.text = "Band ${selBand + 1}/$n · ${if (hz >= 1000) "%.1f kHz".format(hz / 1000) else "%.0f Hz".format(hz)} · ${"%+.1f".format(g)} dB"
+        bandSlider.progress = (((g + 12f) / 24f) * 100).toInt()
+    }
+
+    private fun setBandGain(v: Float, moveSlider: Boolean = false) {
+        eqView.gains[selBand] = v.coerceIn(-12f, 12f)
+        eqView.invalidate()
+        prefs.setGains(eqView.bands, eqView.gains)
+        if (moveSlider) selectBand(selBand) else {
+            val n = eqView.bands; val hz = bandHz(selBand, n)
+            bandLabel.text = "Band ${selBand + 1}/$n · ${if (hz >= 1000) "%.1f kHz".format(hz / 1000) else "%.0f Hz".format(hz)} · ${"%+.1f".format(eqView.gains[selBand])} dB"
+        }
     }
 
     private fun setBands(n: Int) {
@@ -560,6 +619,7 @@ class MainActivity : Activity() {
         st.gains.copyInto(eqView.gains)
         eqView.bands = n
         bandChips.forEachIndexed { i, c -> styleChip(c, listOf(8, 16, 32, 64)[i] == n) }
+        selectBand(0)
     }
 
     // ---- per-app rules ----

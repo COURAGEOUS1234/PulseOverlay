@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -17,7 +18,8 @@ class ShapeSettings {
     var strokeDp = 6f         // line thickness
     var area = 0.5f           // share of the screen height the pattern covers (from the bottom)
     var height = 1f           // how high the sound wave reaches into the pattern
-    var fade = 1f             // how fast shapes vanish as the wave recedes (higher = snappier)
+    var fade = 1f             // how fast shapes undraw as the wave recedes (higher = snappier)
+    var drawSpeed = 1f        // how fast shapes trace on as the wave reaches them
     var pulse = 0.4f          // throb on kicks
     var seed = 21             // pattern layout (change for a new arrangement)
 }
@@ -25,15 +27,22 @@ class ShapeSettings {
 /**
  * Shapes: a fixed doodle pattern (rings, targets, spirals, squiggles, zigzags, crowns, asterisks,
  * dashes, arcs, dot clusters) laid out across the bottom of the screen, invisible by default.
- * The spectrum acts as a reveal mask: a shape lights up where the sound wave at its x position
- * rises past it, and disappears as the wave recedes. Colours follow the accent gradient by x.
+ * Where the sound wave at a shape's x position rises past it, the shape traces itself on stroke by
+ * stroke; as the wave recedes it retracts ("undraws") along the same line. Dot clusters pop in dot
+ * by dot. Colours follow the accent gradient by x.
  */
 class ShapesRenderer(private val density: Float) {
     var set = ShapeSettings()
 
     private class Shape(val path: Path?, val dots: FloatArray?, val x: Float, val y: Float, val rot: Float, val r: Float) {
-        var a = 0f
+        var a = 0f                                   // drawn fraction 0 … 1
+        val len: Float = path?.let { p ->
+            val m = PathMeasure(p, false); var t = 0f
+            do { t += m.length } while (m.nextContour()); t
+        } ?: 1f
     }
+    private val seg = Path()
+    private val pm = PathMeasure()
 
     private var shapes = emptyList<Shape>()
     private var layoutKey = ""
@@ -51,8 +60,8 @@ class ShapesRenderer(private val density: Float) {
         val wf = w.toFloat(); val hf = h.toFloat()
         val region = hf * set.area
         val stroke = set.strokeDp * density
-        val release = 1f - exp(-dt * 30f * set.fade)   // fast follow so shapes drop with the band
-        val attack = 1f - exp(-dt * 40f)
+        val release = 1f - exp(-dt * 18f * set.fade)   // undraw as the band recedes
+        val attack = 1f - exp(-dt * 22f * set.drawSpeed)
         paint.strokeWidth = stroke
         val scaleBeat = 1f + set.pulse * 0.12f * beat
 
@@ -70,15 +79,29 @@ class ShapesRenderer(private val density: Float) {
             canvas.save()
             canvas.translate(s.x, s.y)
             canvas.rotate(s.rot)
-            val sc = (0.85f + 0.15f * s.a) * scaleBeat
-            canvas.scale(sc, sc)
-            val alpha = (255 * s.a).toInt()
+            canvas.scale(scaleBeat, scaleBeat)
+            val drawn = s.a * s.a * (3f - 2f * s.a)          // eased draw / undraw progress
             if (s.dots != null) {
-                dotPaint.color = c; dotPaint.alpha = alpha
-                for (d in 0 until s.dots.size / 3) canvas.drawCircle(s.dots[3 * d], s.dots[3 * d + 1], s.dots[3 * d + 2] * stroke, dotPaint)
+                dotPaint.color = c
+                val nDots = s.dots.size / 3
+                val shownDots = drawn * nDots
+                for (d in 0 until nDots) {
+                    val part = (shownDots - d).coerceIn(0f, 1f) // each dot grows in turn
+                    if (part <= 0f) break
+                    canvas.drawCircle(s.dots[3 * d], s.dots[3 * d + 1], s.dots[3 * d + 2] * stroke * part, dotPaint)
+                }
             } else if (s.path != null) {
-                paint.color = c; paint.alpha = alpha
-                canvas.drawPath(s.path, paint)
+                paint.color = c
+                seg.reset()
+                pm.setPath(s.path, false)
+                var remaining = s.len * drawn                  // trace along every contour in order
+                do {
+                    val l = pm.length
+                    val take = kotlin.math.min(l, remaining)
+                    if (take > 0f) pm.getSegment(0f, take, seg, true)
+                    remaining -= take
+                } while (remaining > 0f && pm.nextContour())
+                canvas.drawPath(seg, paint)
             }
             canvas.restore()
         }

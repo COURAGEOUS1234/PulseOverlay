@@ -831,6 +831,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     }
     private var scroll = 0f
     private var rimNode: RenderNode? = null
+    private var foam: FoamRenderer? = null
+    private var foamFailed = false
     private var gooRim = -1f
     private var gooCore = -1f
     private var coreNode: RenderNode? = null
@@ -855,6 +857,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
         val mb = matterSettings.blobs.coerceIn(6, 40)
         scroll = (scroll + dt * (level * 220f + beat * 120f) * density * matterSettings.flow) % (w + 2 * w / mb)
+        // Android 13+: porcelain-foam rendering (AGSL). Older phones keep the gooey two-layer look.
+        if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated && !foamFailed && drawFoam(canvas, dt, level, beat, treble)) return
         val hw = Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated
         if (hw) {
             drawMatterLayer(canvas, coreOnly = false, w, h, maxH, level, beat, treble)
@@ -868,6 +872,19 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             }
             fill.alpha = 255
         }
+    }
+
+    @TargetApi(33)
+    private fun drawFoam(canvas: Canvas, dt: Float, level: Float, beat: Float, treble: Float): Boolean = try {
+        val f = foam ?: FoamRenderer(density).also { foam = it }
+        f.shadowFoam = matterSettings.shadow; f.gloss = matterSettings.gloss; f.tint = matterSettings.tint
+        f.draw(canvas, width, height, dt, shown, level, beat, treble, sizeFraction, matterSettings,
+            if (palActive && !monochrome) pal.copyOf() else null, gradientColors(4), monochrome)
+        true
+    } catch (e: RuntimeException) {
+        foamFailed = true
+        android.util.Log.e("PulseOverlay", "Foam shader failed; using classic matter", e)
+        false
     }
 
     @TargetApi(31)
@@ -943,7 +960,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     companion object {
         private const val STALE_NANOS = 120_000_000L
-        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN, VizStyle.STREAKS, VizStyle.SHAPES)
+        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.TERRAIN, VizStyle.STREAKS, VizStyle.SHAPES)
         private val SPARKLE_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.GLASS)
         private val SNOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)
         private const val PAUSE_GRACE_NANOS = 80_000_000L
