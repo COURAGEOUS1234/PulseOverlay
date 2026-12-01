@@ -381,11 +381,8 @@ class MainActivity : Activity() {
             fSlider(this, "Wobble", "m_wob", 0f, 3f, 1f)
             fSlider(this, "Holes (amount)", "m_pores", 0f, 60f, 28f)
             fSlider(this, "Hole size", "m_psize", 0.4f, 2.5f, 1f)
-            fSlider(this, "Hole rim thickness", "m_rim", 0.2f, 1.4f, 0.6f)
+            fSlider(this, "Rim paleness", "m_rim", 0f, 1f, 0.6f)
             fSlider(this, "Base height", "m_floor", 0f, 3f, 1f)
-            fSlider(this, "Dark ring foam beside it", "m_shadow", 0f, 1f, 0.8f)
-            fSlider(this, "Porcelain gloss", "m_gloss", 0f, 2f, 1f)
-            fSlider(this, "Colour tint (Rainbow / Album modes)", "m_tint", 0f, 1f, 0.3f)
         }
         root.addView(matterCard)
         streaksCard = card("Streaks") {
