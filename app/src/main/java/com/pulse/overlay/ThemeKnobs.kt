@@ -9,6 +9,8 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         gloss = p.f("${k}_gloss", d.gloss); lightDeg = p.f("${k}_light", d.lightDeg); rimShade = p.f("${k}_rim", d.rimShade)
         bubbles = p.f("${k}_bub", d.bubbles); groundOpacity = p.f("${k}_ground", d.groundOpacity)
         patternOpacity = p.f("${k}_patop", d.patternOpacity); ownColours = p.b("${k}_own", d.ownColours); invert = p.b("${k}_inv", d.invert)
+        density = p.f("${k}_dens", d.density); align = p.f("${k}_align", d.align); warp = p.f("${k}_warp", d.warp)
+        warpSize = p.f("${k}_wsize", d.warpSize); warpSpeed = p.f("${k}_wspeed", d.warpSpeed)
     }
     reaction(turing.set, "tu", ReactionSettings.turing())
     reaction(labyrinth.set, "lb", ReactionSettings.labyrinth())

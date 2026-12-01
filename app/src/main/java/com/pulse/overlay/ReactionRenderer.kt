@@ -41,6 +41,11 @@ class ReactionSettings {
     var patternOpacity = 1f
     var ownColours = true    // use the theme's own palette instead of the app colour mode
     var invert = false       // swap pattern and ground colours
+    var density = 1f         // features per area at the same scale (0.5 sparse … 3 packed)
+    var align = 0f           // line direction: -1 vertical · 0 free · 1 horizontal
+    var warp = 0f            // how far the lines bend and ripple (0 = still)
+    var warpSize = 1f        // size of the ripples (small = tight wobble, large = broad sway)
+    var warpSpeed = 1f       // how fast the ripples travel (only while music plays)
 
     companion object {
         fun turing() = ReactionSettings()
@@ -77,6 +82,8 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
     private var key = ""
     private var itAcc = 0f
     private var lastBeat = 0f
+    private var warpT = 0f
+    private var warpLevel = 0f
     private val rnd = Random(7)
 
     private val flatPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -133,6 +140,11 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
     /** One explicit Gray–Scott step (Karl Sims' 3×3 Laplacian, dA = 1, dB = 0.5, dt = 1). */
     private fun step() {
         val w = gw; val h = gh
+        val dScale = 1f / set.density.coerceIn(0.5f, 3f)       // smaller diffusion → tighter pattern
+        val al = set.align.coerceIn(-1f, 1f) * 0.45f
+        val wx = 0.2f * (1f + al); val wy = 0.2f * (1f - al); val wd = 0.05f
+        val wc = 2f * wx + 2f * wy + 4f * wd
+        val da = dScale; val db = 0.5f * dScale
         for (y in 0 until h) {
             val ym = if (y == 0) 0 else y - 1; val yp = if (y == h - 1) h - 1 else y + 1
             val r0 = ym * w; val r1 = y * w; val r2 = yp * w
@@ -140,14 +152,14 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
                 val xm = if (x == 0) w - 1 else x - 1; val xp = if (x == w - 1) 0 else x + 1
                 val i = r1 + x
                 val av = a[i]; val bv = b[i]
-                val la = -av + 0.2f * (a[r0 + x] + a[r2 + x] + a[r1 + xm] + a[r1 + xp]) +
-                    0.05f * (a[r0 + xm] + a[r0 + xp] + a[r2 + xm] + a[r2 + xp])
-                val lb = -bv + 0.2f * (b[r0 + x] + b[r2 + x] + b[r1 + xm] + b[r1 + xp]) +
-                    0.05f * (b[r0 + xm] + b[r0 + xp] + b[r2 + xm] + b[r2 + xp])
+                val la = -wc * av + wy * (a[r0 + x] + a[r2 + x]) + wx * (a[r1 + xm] + a[r1 + xp]) +
+                    wd * (a[r0 + xm] + a[r0 + xp] + a[r2 + xm] + a[r2 + xp])
+                val lb = -wc * bv + wy * (b[r0 + x] + b[r2 + x]) + wx * (b[r1 + xm] + b[r1 + xp]) +
+                    wd * (b[r0 + xm] + b[r0 + xp] + b[r2 + xm] + b[r2 + xp])
                 val abb = av * bv * bv
                 val f = fCol[x]; val k = kCol[x]
-                a2[i] = (av + la - abb + f * (1f - av)).coerceIn(0f, 1f)
-                b2[i] = (bv + 0.5f * lb + abb - (k + f) * bv).coerceIn(0f, 1f)
+                a2[i] = (av + da * la - abb + f * (1f - av)).coerceIn(0f, 1f)
+                b2[i] = (bv + db * lb + abb - (k + f) * bv).coerceIn(0f, 1f)
             }
         }
         var t = a; a = a2; a2 = t
@@ -192,6 +204,8 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
         // Evolve only while there's sound (frozen in silence; no idle drift).
         val activity = min(1f, level * 4f)
         itAcc += s.evolve * 16f * activity * min(dt * 60f, 2f)
+        warpT += dt * s.warpSpeed * activity * 1.4f
+        warpLevel += (min(1f, level * 3f) - warpLevel) * min(1f, dt * 8f)
         var it = itAcc.toInt().coerceAtMost(22); itAcc -= it
         while (it-- > 0) step()
 
@@ -256,6 +270,10 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
         rs.setFloatUniform("light", cos(rad).toFloat(), -sin(rad).toFloat())
         rs.setFloatUniform("width", w.toFloat())
         rs.setFloatUniform("alphas", s.groundOpacity, s.patternOpacity)
+        // ripples get stronger with the music (and vanish with it)
+        rs.setFloatUniform("warp", s.warp * cellPx * 4f * (0.35f + 0.9f * warpLevel))
+        rs.setFloatUniform("warpFreq", 1f / (cellPx * 14f * s.warpSize.coerceIn(0.2f, 4f)))
+        rs.setFloatUniform("time", warpT)
         rs.setColorUniform("g0", g0); rs.setColorUniform("g1", g1); rs.setColorUniform("pat", p)
         shaderPaint.shader = rs
         canvas.drawRect(0f, top, w.toFloat(), h.toFloat(), shaderPaint)
@@ -308,11 +326,21 @@ uniform float rim;
 uniform float2 light;
 uniform float width;
 uniform float2 alphas;
+uniform float warp;
+uniform float warpFreq;
+uniform float time;
 layout(color) uniform half4 g0;
 layout(color) uniform half4 g1;
 layout(color) uniform half4 pat;
 
-half4 main(float2 p) {
+float2 ripple(float2 p) {
+    float2 q = p * warpFreq;
+    return float2(sin(q.y * 1.7 + time) + 0.5 * sin(q.x * 2.3 - time * 1.3 + q.y * 0.7),
+                  cos(q.x * 1.5 - time * 0.8) + 0.5 * cos(q.y * 2.1 + time * 1.1 + q.x * 0.6));
+}
+
+half4 main(float2 pIn) {
+    float2 p = pIn + warp * ripple(pIn);
     float e = max(1.0, cell * 0.6);
     half4 c = field.eval(p);
     float v = c.r;
@@ -339,7 +367,7 @@ half4 main(float2 p) {
     float spec = pow(max(dot(n, H), 0.0), 28.0) * gloss;
     float edgeLip = smoothstep(thresh - 0.32, thresh - 0.04, v);           // the lip next to a line
 
-    half3 ground = mix(g0.rgb, g1.rgb, half(clamp(p.x / width, 0.0, 1.0)));
+    half3 ground = mix(g0.rgb, g1.rgb, half(clamp(pIn.x / width, 0.0, 1.0)));
     ground *= half(1.0 - rim * 0.38 * edgeLip);
     ground *= half(mix(1.0, 0.82 + 0.3 * diff, min(gloss, 1.0)));
     half3 lineCol = pat.rgb * half(mix(1.0, 0.9 + 0.25 * diff, min(gloss, 1.0)));
