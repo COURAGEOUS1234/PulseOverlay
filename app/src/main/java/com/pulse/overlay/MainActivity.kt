@@ -46,6 +46,22 @@ class MainActivity : Activity() {
     private lateinit var barsCard: View
     private lateinit var terrainCard: View
     private lateinit var barCountLabel: TextView
+    private lateinit var matterCard: View
+    private lateinit var streaksCard: View
+    private lateinit var shapesCard: View
+    private lateinit var snowCard: View
+    private lateinit var eqView: EqCurveView
+    private lateinit var eqStatus: TextView
+    private val bandChips = mutableListOf<TextView>()
+    private val tabChips = mutableListOf<TextView>()
+    private val tabs = mutableListOf<View>()
+    private val statusTick = object : Runnable {
+        override fun run() {
+            if (::eqStatus.isInitialized) eqStatus.text = "Status: " +
+                (if (VisualizerService.running) SoundEngine.lastStatus else "start Pulse to apply the EQ")
+            window.decorView.postDelayed(this, 1000)
+        }
+    }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyPreview() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,10 +84,12 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStatus()
         demo.start()
+        window.decorView.post(statusTick)
     }
 
     override fun onPause() {
         demo.stop()
+        window.decorView.removeCallbacks(statusTick)
         super.onPause()
     }
 
@@ -106,7 +124,7 @@ class MainActivity : Activity() {
 
     private fun launchSource() {
         when (prefs.mode) {
-            SourceMode.CAPTURE -> {
+            SourceMode.AUTO, SourceMode.CAPTURE -> {
                 val mpm = getSystemService(MediaProjectionManager::class.java)
                 startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
             }
@@ -163,6 +181,7 @@ class MainActivity : Activity() {
         preview.edgeTrigger = prefs.edgeTrigger
         preview.terrain.detail = prefs.terrainDetail
         preview.terrain.hud = prefs.terrainHud
+        preview.applyThemeKnobs(prefs)
         preview.glow = prefs.glow
         preview.edgeGlow = prefs.edgeGlow
         preview.sparkles = prefs.sparkles
@@ -185,6 +204,10 @@ class MainActivity : Activity() {
         saltCard.visibility = if (prefs.style == VizStyle.SALT) View.VISIBLE else View.GONE
         barsCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.RING)) View.VISIBLE else View.GONE
         terrainCard.visibility = if (prefs.style == VizStyle.TERRAIN) View.VISIBLE else View.GONE
+        matterCard.visibility = if (prefs.style == VizStyle.MATTER) View.VISIBLE else View.GONE
+        streaksCard.visibility = if (prefs.style == VizStyle.STREAKS) View.VISIBLE else View.GONE
+        shapesCard.visibility = if (prefs.style == VizStyle.SHAPES) View.VISIBLE else View.GONE
+        snowCard.visibility = if (prefs.style in setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)) View.VISIBLE else View.GONE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
 
@@ -313,6 +336,14 @@ class MainActivity : Activity() {
             obsSlider(this, "Rim width", "rim", 0.4f, 2.5f, 1f)
             obsSlider(this, "Droplets", "drops", 0f, 2f, 1f)
             obsSlider(this, "Nebula inside the liquid", "neb", 0f, 2f, 1f)
+            obsSlider(this, "Viscosity (runny ← → thick)", "visc", 0.5f, 2f, 1f)
+            obsSlider(this, "Pool thickness", "thick", 0.3f, 3f, 1f)
+            obsSlider(this, "Wobble", "wob", 0f, 3f, 1f)
+            obsSlider(this, "Droplet size", "dsize", 0.6f, 2.5f, 1f)
+            obsSlider(this, "Gravity", "grav", 0.3f, 2.5f, 1f)
+            obsSlider(this, "Teardrop stretch", "str", 0f, 3f, 1f)
+            obsSlider(this, "Flow speed", "flow", 0f, 3f, 1f)
+            obsSlider(this, "Bulges across the pool", "blobs", 8f, 40f, 16f)
         }
         root.addView(obsidianCard)
         saltCard = card("Salt on a speaker") {
@@ -342,9 +373,55 @@ class MainActivity : Activity() {
             addView(check("HUD readouts (level, peak Hz, BPM, charts)", prefs.terrainHud) { prefs.terrainHud = it })
         }
         root.addView(terrainCard)
+        matterCard = card("Morphing matter") {
+            fSlider(this, "Blob count", "m_blobs", 6f, 40f, 18f)
+            fSlider(this, "Blob size", "m_size", 0.4f, 2.5f, 1f)
+            fSlider(this, "Gooeyness (how readily blobs fuse)", "m_goo", 0.5f, 2f, 1f)
+            fSlider(this, "Flow speed", "m_flow", 0f, 3f, 1f)
+            fSlider(this, "Wobble", "m_wob", 0f, 3f, 1f)
+            fSlider(this, "Pores (cells)", "m_pores", 0f, 60f, 28f)
+            fSlider(this, "Pore size", "m_psize", 0.3f, 3f, 1f)
+            fSlider(this, "Rim paleness", "m_rim", 0f, 1f, 0.6f)
+            fSlider(this, "Base height", "m_floor", 0f, 3f, 1f)
+        }
+        root.addView(matterCard)
+        streaksCard = card("Streaks") {
+            fSlider(this, "Number of streaks", "st_count", 3f, 80f, 28f)
+            fSlider(this, "Streak thickness", "st_thick", 0.3f, 12f, 2f)
+            fSlider(this, "Spacing", "st_space", 0.4f, 2.5f, 1f)
+            fSlider(this, "Bend with the music", "st_amp", 0f, 2.5f, 1f)
+            fSlider(this, "Responsiveness", "st_resp", 0f, 1f, 0.7f)
+            fSlider(this, "Flow / pulse speed", "st_flow", 0f, 3f, 1f)
+            fSlider(this, "Light-up threshold", "st_thr", 0f, 0.9f, 0.25f)
+            fSlider(this, "Dark base lines", "st_base", 0f, 1f, 0.35f)
+            fSlider(this, "Running highlights", "st_hl", 0f, 2f, 1f)
+        }
+        root.addView(streaksCard)
+        shapesCard = card("Shapes") {
+            fSlider(this, "Shapes per hit", "sh_per", 1f, 6f, 2f)
+            fSlider(this, "Size", "sh_size", 16f, 140f, 46f)
+            fSlider(this, "Line thickness", "sh_stroke", 1f, 18f, 7f)
+            fSlider(this, "Lifetime (s)", "sh_life", 0.4f, 5f, 1.6f)
+            fSlider(this, "Draw-on speed", "sh_speed", 0.3f, 3f, 1f)
+            fSlider(this, "Area (share of screen height)", "sh_area", 0.15f, 1f, 0.45f)
+            fSlider(this, "Throb on kicks", "sh_pulse", 0f, 2f, 0.6f)
+            addView(label("Appear on"))
+            addView(radioGroup(EdgeTrigger.entries.map { it.label }, prefs.f("sh_trig", 3f).toInt()) { prefs.setF("sh_trig", it.toFloat()) })
+        }
+        root.addView(shapesCard)
+        snowCard = card("Snow off the peaks") {
+            addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
+            fSlider(this, "Amount", "snow_amt", 0f, 4f, 1f)
+            fSlider(this, "Flake size", "snow_size", 0.5f, 4f, 1.3f)
+            fSlider(this, "Rise speed", "snow_rise", 0.2f, 3f, 1f)
+            fSlider(this, "Sway (grows with intensity)", "snow_sway", 0f, 3f, 1f)
+            fSlider(this, "Fade height", "snow_fade", 40f, 600f, 160f)
+        }
+        root.addView(snowCard)
 
         // Behaviour & permissions
         root.addView(card("Behaviour") {
+            tag = "behaviour"
             addView(label("Audio source"))
             addView(radioGroup(SourceMode.entries.map { it.label }, prefs.mode.ordinal) {
                 prefs.mode = SourceMode.entries[it]
@@ -358,6 +435,7 @@ class MainActivity : Activity() {
         })
 
         root.addView(TextView(this).apply {
+            tag = "footer"
             textSize = 12f
             setTextColor(MUTED)
             setPadding(dp(4), dp(16), dp(4), 0)
@@ -366,7 +444,122 @@ class MainActivity : Activity() {
                 "try Global Visualizer for those. Liquid glass blurs what's behind it only in Playback capture mode on " +
                 "Android 12+ with the entire screen shared (a low-res live copy kept in memory, never saved)."
         })
+        val startIdx = root.indexOfChild(buttons) + 1
+        val moving = (startIdx until root.childCount).map { root.getChildAt(it) }
+        moving.forEach { root.removeView(it) }
+        val visualsTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val behaviourTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        moving.forEach { v -> if (v.tag == "behaviour" || v.tag == "footer") behaviourTab.addView(v) else visualsTab.addView(v) }
+        val soundTab = buildSoundTab()
+        tabs += listOf(visualsTab, soundTab, behaviourTab)
+        val tabBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        listOf("Visuals", "Sound EQ", "Behaviour").forEachIndexed { i, t ->
+            val chip = TextView(this).apply {
+                text = t; textSize = 15f; gravity = Gravity.CENTER
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener { selectTab(i) }
+            }
+            tabChips += chip
+            tabBar.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i < 2) dp(8) else 0 })
+        }
+        root.addView(tabBar)
+        tabs.forEach { root.addView(it) }
+        selectTab(0)
         return ScrollView(this).apply { setBackgroundColor(BG); addView(root) }
+    }
+
+    private fun selectTab(i: Int) {
+        tabs.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
+        tabChips.forEachIndexed { k, c -> styleChip(c, k == i) }
+    }
+
+    // ---- Sound EQ tab ----
+
+    private fun buildSoundTab(): LinearLayout {
+        val tab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val st = prefs.soundSettings()
+        tab.addView(card("Equaliser") {
+            addView(check("EQ & effects on (applied while Pulse is running)", st.enabled) { on -> prefs.putSound { putBoolean("eq_on", on) } })
+            eqStatus = label("Status: …")
+            addView(eqStatus)
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, dp(6)) }
+            listOf(8, 16, 32, 64).forEach { n ->
+                val chip = TextView(this@MainActivity).apply {
+                    text = "$n"; textSize = 14f; gravity = Gravity.CENTER
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    setOnClickListener { setBands(n) }
+                }
+                bandChips += chip
+                row.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            }
+            addView(TextView(this@MainActivity).apply { text = "Bands"; textSize = 13f; setTextColor(MUTED) })
+            addView(row)
+            eqView = EqCurveView(this@MainActivity, ACCENT) { g -> prefs.setGains(eqView.bands, g) }
+            addView(eqView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)))
+            val presets = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            SoundEngine.PRESETS.forEach { (name, fn) ->
+                presets.addView(TextView(this@MainActivity).apply {
+                    text = name; textSize = 13f; setTextColor(Color.WHITE)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD_2) }
+                    setOnClickListener {
+                        val n = eqView.bands
+                        for (b in 0 until n) eqView.gains[b] = fn(b / (n - 1f)).coerceIn(-12f, 12f)
+                        eqView.invalidate()
+                        prefs.setGains(n, eqView.gains)
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            }
+            addView(HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(10), 0, 0); addView(presets) })
+            addView(label("Preamp (dB)"))
+            addView(slider(-12f, 12f, st.preamp) { v -> prefs.putSound { putFloat("eq_preamp", v) } })
+        })
+        tab.addView(card("Effects") {
+            addView(label("Bass boost"))
+            addView(slider(0f, 1f, st.bass) { v -> prefs.putSound { putFloat("eq_bass", v) } })
+            addView(label("Stereo width (virtualizer)"))
+            addView(slider(0f, 1f, st.width) { v -> prefs.putSound { putFloat("eq_width", v) } })
+            addView(label("Loudness enhancer (dB)"))
+            addView(slider(0f, 12f, st.loudness) { v -> prefs.putSound { putFloat("eq_loud", v) } })
+            addView(label("Reverb"))
+            addView(radioGroup(listOf("Off", "Small room", "Medium room", "Large room", "Medium hall", "Large hall", "Plate"), st.reverb) { i ->
+                prefs.putSound { putInt("eq_reverb", i) }
+            })
+        })
+        tab.addView(card("Compressor") {
+            addView(check("Compressor on", st.compEnabled) { on -> prefs.putSound { putBoolean("eq_comp", on) } })
+            addView(label("Threshold (dBFS)")); addView(slider(-60f, 0f, st.compThreshold) { v -> prefs.putSound { putFloat("eq_comp_thr", v) } })
+            addView(label("Ratio (1:1 … 20:1)")); addView(slider(1f, 20f, st.compRatio) { v -> prefs.putSound { putFloat("eq_comp_ratio", v) } })
+            addView(label("Attack (ms)")); addView(slider(0.1f, 200f, st.compAttack) { v -> prefs.putSound { putFloat("eq_comp_att", v) } })
+            addView(label("Release (ms)")); addView(slider(10f, 1000f, st.compRelease) { v -> prefs.putSound { putFloat("eq_comp_rel", v) } })
+            addView(label("Knee (dB)")); addView(slider(0f, 24f, st.compKnee) { v -> prefs.putSound { putFloat("eq_comp_knee", v) } })
+            addView(label("Make-up gain (dB)")); addView(slider(0f, 24f, st.compMakeup) { v -> prefs.putSound { putFloat("eq_comp_makeup", v) } })
+        })
+        tab.addView(card("Limiter") {
+            addView(check("Limiter on (protects against clipping)", st.limiterEnabled) { on -> prefs.putSound { putBoolean("eq_lim", on) } })
+            addView(label("Ceiling (dBFS)")); addView(slider(-24f, 0f, st.limiterThreshold) { v -> prefs.putSound { putFloat("eq_lim_thr", v) } })
+            addView(check("Also try system-wide (session 0): many phones refuse this", st.global) { on -> prefs.putSound { putBoolean("eq_global", on) } })
+        })
+        tab.addView(TextView(this).apply {
+            textSize = 12f; setTextColor(MUTED); setPadding(dp(4), dp(16), dp(4), 0)
+            text = "The EQ changes the real sound of apps that announce their audio to equaliser apps: YouTube Music, " +
+                "Samsung Music, Amazon Music, most built-in players, and usually Spotify. If an app doesn't show up in " +
+                "Status, open that app's own Equaliser setting once, or restart playback. Pulse must be running."
+        })
+        val bands = st.bands
+        st.gains.copyInto(eqView.gains)
+        eqView.bands = bands
+        bandChips.forEachIndexed { i, c -> styleChip(c, listOf(8, 16, 32, 64)[i] == bands) }
+        return tab
+    }
+
+    private fun setBands(n: Int) {
+        prefs.putSound { putInt("eq_bands", n) }
+        val st = prefs.soundSettings()
+        eqView.gains.fill(0f)
+        st.gains.copyInto(eqView.gains)
+        eqView.bands = n
+        bandChips.forEachIndexed { i, c -> styleChip(c, listOf(8, 16, 32, 64)[i] == n) }
     }
 
     // ---- per-app rules ----
@@ -449,6 +642,11 @@ class MainActivity : Activity() {
             if (primary) setColor(ACCENT) else { setColor(CARD_2); setStroke(dp(1), 0x22FFFFFF) }
         }
         setOnClickListener { onClick() }
+    }
+
+    private fun fSlider(into: LinearLayout, title: String, key: String, min: Float, max: Float, def: Float) {
+        into.addView(label(title))
+        into.addView(slider(min, max, prefs.f(key, def)) { prefs.setF(key, it) })
     }
 
     private fun obsSlider(into: LinearLayout, title: String, key: String, min: Float, max: Float, def: Float) {

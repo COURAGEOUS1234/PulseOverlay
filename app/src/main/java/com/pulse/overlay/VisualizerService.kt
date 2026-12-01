@@ -38,6 +38,7 @@ class VisualizerService : Service() {
     private var backdropFailed = false
     private var artWatcher: MediaArtWatcher? = null
     private var playWatcher: PlaybackStateWatcher? = null
+    private var sound: SoundEngine? = null
     private val appHandler = Handler(Looper.getMainLooper())
     private var appWatchOn = false
     private val appTick = object : Runnable {
@@ -47,6 +48,16 @@ class VisualizerService : Service() {
             overlay?.hiddenByApp = fg != null && fg in hidden
             appHandler.postDelayed(this, 700)
         }
+    }
+
+    /** Real audio EQ/effects on announced player sessions (runs while the service runs). */
+    private fun updateSound() {
+        val st = prefs.soundSettings()
+        if (!st.enabled) { sound?.stop(); sound = null; return }
+        val eng = sound ?: SoundEngine(this).also { sound = it }
+        eng.settings = st
+        eng.start()
+        overlay?.soundStatus = { eng.status }
     }
 
     /** Poll the foreground app (needs Usage access) only when there are hide rules. */
@@ -110,7 +121,7 @@ class VisualizerService : Service() {
                     ?: throw IllegalStateException("Capture permission was not granted")
                 mp.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
                 projection = mp
-                PlaybackCaptureSource(mp)
+                if (prefs.mode == SourceMode.AUTO) AutoSource(mp, processor) else PlaybackCaptureSource(mp)
             } else {
                 GlobalVisualizerSource()
             }
@@ -124,19 +135,21 @@ class VisualizerService : Service() {
         // Pause/silence comes from the player state now, so the capture gate only needs to reject
         // true digital silence (≈ −85 dBFS); quiet classical passages stay visible.
         // The Visualizer is 8-bit: its rounding noise alone reaches ≈ −42 dB.
-        processor.gate = if (src is PlaybackCaptureSource) 0.000056f else 0.03f
-        overlay?.diagSource = if (src is PlaybackCaptureSource) "capture" else "visualizer"
-        overlay?.captureSource = src as? PlaybackCaptureSource
+        processor.gate = if (src is PlaybackCaptureSource || src is AutoSource) 0.000056f else 0.03f
+        overlay?.diagSource = when (src) { is AutoSource -> "auto"; is PlaybackCaptureSource -> "capture"; else -> "visualizer" }
+        overlay?.captureSource = (src as? AutoSource)?.capture ?: src as? PlaybackCaptureSource
+        overlay?.autoSource = src as? AutoSource
         if (playWatcher == null) {
             val pw = PlaybackStateWatcher(this)
             if (pw.start()) { playWatcher = pw; overlay?.playState = pw }
         }
         try {
             src.start(processor)
-            if (src is PlaybackCaptureSource && src.routedToMic) {
+            val cap = (src as? AutoSource)?.capture ?: src as? PlaybackCaptureSource
+            if (cap != null && cap.routedToMic) {
                 // Never visualise the room: this device handed us a microphone instead of the mix.
                 src.stop()
-                fail("This phone routed capture to the microphone (${src.routeName}). Use Global Visualizer mode.")
+                fail("This phone routed capture to the microphone (${cap.routeName}). Use Global Visualizer mode.")
                 return START_NOT_STICKY
             }
             source = src
@@ -196,12 +209,14 @@ class VisualizerService : Service() {
         view.edgeTrigger = prefs.edgeTrigger
         view.terrain.detail = prefs.terrainDetail
         view.terrain.hud = prefs.terrainHud
+        view.applyThemeKnobs(prefs)
         view.glow = prefs.glow
         view.edgeGlow = prefs.edgeGlow
         view.sparkles = prefs.sparkles
         view.bottomFade = prefs.bottomFade
         processor.balance = prefs.balance
         updateAppWatcher()
+        updateSound()
         view.response = prefs.response
         view.syncDelayMs = prefs.syncDelayMs
         processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight
@@ -314,6 +329,8 @@ class VisualizerService : Service() {
         teardownAudio()
         prefs.unlisten(prefListener)
         appHandler.removeCallbacks(appTick)
+        sound?.stop()
+        sound = null
         playWatcher?.stop()
         playWatcher = null
         artWatcher?.stop()

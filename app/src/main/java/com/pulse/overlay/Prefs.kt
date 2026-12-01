@@ -4,7 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 enum class SourceMode(val label: String) {
-    CAPTURE("Playback capture (Android 10+, most reliable)"),
+    AUTO("Auto (capture, falls back to the player's own stream, e.g. Spotify)"),
+    CAPTURE("Playback capture only"),
     GLOBAL_VISUALIZER("Global Visualizer (no consent prompt, device-dependent)"),
 }
 
@@ -18,6 +19,8 @@ enum class VizStyle(val label: String) {
     OBSIDIAN("Liquid obsidian (Android 13+)"),
     SALT("Salt on a speaker"),
     TERRAIN("Spectral terrain"),
+    STREAKS("Streaks"),
+    SHAPES("Shapes"),
 }
 
 enum class EdgeTrigger(val label: String) { KICK("Kick"), SNARE("Snare"), HATS("Hi-hats"), ALL("All drums"), LEVEL("Loudness") }
@@ -34,7 +37,7 @@ class Prefs(context: Context) {
 
     var mode: SourceMode
         get() = sp.getString(K_MODE, null)
-            ?.let { runCatching { SourceMode.valueOf(it) }.getOrNull() } ?: SourceMode.CAPTURE
+            ?.let { runCatching { SourceMode.valueOf(it) }.getOrNull() } ?: SourceMode.AUTO
         set(v) = sp.edit().putString(K_MODE, v.name).apply()
 
     var style: VizStyle
@@ -141,6 +144,37 @@ class Prefs(context: Context) {
     var terrainHud: Boolean
         get() = sp.getBoolean("terrain_hud", true)
         set(v) = sp.edit().putBoolean("terrain_hud", v).apply()
+
+    // ---- Sound (EQ + effects)
+    fun soundSettings() = SoundSettings().also { t ->
+        t.enabled = sp.getBoolean("eq_on", false)
+        t.bands = sp.getInt("eq_bands", 16).let { if (it in setOf(8, 16, 32, 64)) it else 16 }
+        sp.getString("eq_gains_${t.bands}", null)?.split(",")?.forEachIndexed { i, v -> if (i < 64) t.gains[i] = v.toFloatOrNull() ?: 0f }
+        t.preamp = sp.getFloat("eq_preamp", 0f)
+        t.compEnabled = sp.getBoolean("eq_comp", false)
+        t.compThreshold = sp.getFloat("eq_comp_thr", -18f)
+        t.compRatio = sp.getFloat("eq_comp_ratio", 3f)
+        t.compAttack = sp.getFloat("eq_comp_att", 10f)
+        t.compRelease = sp.getFloat("eq_comp_rel", 120f)
+        t.compKnee = sp.getFloat("eq_comp_knee", 6f)
+        t.compMakeup = sp.getFloat("eq_comp_makeup", 0f)
+        t.limiterEnabled = sp.getBoolean("eq_lim", true)
+        t.limiterThreshold = sp.getFloat("eq_lim_thr", -1f)
+        t.bass = sp.getFloat("eq_bass", 0f)
+        t.width = sp.getFloat("eq_width", 0f)
+        t.loudness = sp.getFloat("eq_loud", 0f)
+        t.reverb = sp.getInt("eq_reverb", 0)
+        t.global = sp.getBoolean("eq_global", false)
+    }
+    fun putSound(edit: SharedPreferences.Editor.() -> Unit) = sp.edit().apply(edit).apply()
+    fun setGains(bands: Int, gains: FloatArray) =
+        sp.edit().putString("eq_gains_$bands", gains.take(bands).joinToString(",")).apply()
+
+    // ---- generic float store for the many theme knobs
+    fun f(key: String, def: Float) = sp.getFloat(key, def)
+    fun setF(key: String, v: Float) = sp.edit().putFloat(key, v).apply()
+    fun b(key: String, def: Boolean) = sp.getBoolean(key, def)
+    fun setB(key: String, v: Boolean) = sp.edit().putBoolean(key, v).apply()
 
     var diagnostics: Boolean
         get() = sp.getBoolean("diag", false)

@@ -21,6 +21,14 @@ class ObsidianSettings {
     var rimWidth = 1f     // spectrum band width
     var droplets = 1f     // amount of thrown droplets
     var nebula = 1f       // starfield/nebula visibility inside the liquid
+    var viscosity = 1f    // 0.5 runny … 2 thick: how far blobs reach to fuse (field blur)
+    var thickness = 1f    // depth of the resting pool
+    var wobble = 1f       // surface wobble amount
+    var dropSize = 1f     // droplet radius scale
+    var gravity = 1f      // how fast thrown liquid falls back
+    var stretch = 1f      // teardrop tail length while flying
+    var flow = 1f         // sideways flow speed of the pool
+    var blobs = 16        // bulges across the pool (8 … 40)
 }
 
 /**
@@ -92,15 +100,16 @@ class ObsidianRenderer(private val density: Float) {
         val regionH = min(h.toFloat(), maxH * 1.3f + 80f * density)
         val top = h - regionH
         val bottom = regionH
-        val g = 2600f * density
+        val g = 2600f * density * set.gravity
         val n = bands.size
         val active = min(1f, level * 5f) // 0 in silence → no idle motion at all
+        dropScale = set.dropSize * set.viscosity.coerceAtLeast(1f)
         time += dt * active               // stars, nebula and wobble freeze in silence
 
         // ---- droplets: thrown only on bass onsets, merge back into the pool
         val kick = beat > 0.9f && lastBeat <= 0.9f
         lastBeat = beat
-        val floorH = (3f + 26f * level * set.height) * density
+        val floorH = (3f + 26f * level * set.height) * density * set.thickness
         val surface = bottom - floorH
         if (kick && set.droplets > 0f) {
             val count = ((4 + level * 12f) * set.droplets).toInt()
@@ -132,16 +141,18 @@ class ObsidianRenderer(private val density: Float) {
         // ---- density field (white = pool, black = droplets; alpha = liquid)
         // The node extends past the screen on the sides and bottom so the blur never sees an
         // artificial edge there (which would draw a rim along the screen border).
-        val m = (BLUR_DP * density * 3f).toInt()
+        val blurDp = BLUR_DP * set.viscosity
+        val m = (blurDp * density * 3f).toInt()
         node.setPosition(-m, top.toInt(), w + m, h + m)
         val rc = node.beginRecording()
         rc.translate(m.toFloat(), 0f)
         rc.drawRect(-m - 10f, surface, wf + m + 10f, bottom + m + 10f, blob)
-        val slot = wf / POOL_BLOBS
-        scroll = (scroll + dt * (level * 150f + beat * 80f) * density) % (wf + 2 * slot)
-        for (i in 0 until POOL_BLOBS + 2) {
+        val poolBlobs = set.blobs.coerceIn(8, 40)
+        val slot = wf / poolBlobs
+        scroll = (scroll + dt * (level * 150f + beat * 80f) * density * set.flow) % (wf + 2 * slot)
+        for (i in 0 until poolBlobs + 2) {
             var x = ((i * slot + scroll) % (wf + 2 * slot)) - slot
-            x += sin(time * 0.8f + i * 1.9f) * slot * 0.3f * active
+            x += sin(time * 0.8f + i * 1.9f) * slot * 0.3f * active * set.wobble
             val e = bands[((x / wf).coerceIn(0f, 1f) * (n - 1)).toInt()]
             val r = slot * 0.2f + e * maxH * 0.32f + beat * slot * 0.2f
             val cy = surface + r * 0.45f - e * maxH * 0.25f
@@ -151,7 +162,7 @@ class ObsidianRenderer(private val density: Float) {
             if (!alive[i]) continue
             val r = dr[i]
             val sp = sqrt(dvx[i] * dvx[i] + dvy[i] * dvy[i])
-            val len = min(sp * 0.03f, r * 3.5f)
+            val len = min(sp * 0.03f * set.stretch, r * 3.5f * set.stretch)
             if (len > 1f) {
                 tail.strokeWidth = r * 1.1f
                 rc.drawLine(dx[i], dy[i], dx[i] - dvx[i] / sp * len, dy[i] - dvy[i] / sp * len, tail)
@@ -161,7 +172,7 @@ class ObsidianRenderer(private val density: Float) {
         node.endRecording()
 
         // ---- shading uniforms
-        val blur = BLUR_DP * density
+        val blur = blurDp * density
         shader.setFloatUniform("time", time)
         shader.setFloatUniform("beat", beat)
         shader.setFloatUniform("tap", max(2f, 2.5f * density))
@@ -187,6 +198,8 @@ class ObsidianRenderer(private val density: Float) {
         canvas.drawRenderNode(node)
     }
 
+    private var dropScale = 1f
+
     private fun spawn(w: Float, surface: Float, maxH: Float, bands: FloatArray, g: Float, big: Boolean) {
         val i = alive.indexOfFirst { !it }
         if (i < 0) return
@@ -201,7 +214,8 @@ class ObsidianRenderer(private val density: Float) {
         val apex = maxH * be * (0.6f + 0.4f * rand()) * if (big) 1f else 0.45f
         val up = sqrt(2f * g * apex)
         // Never below ~0.8 × blur radius, or the drop would vanish under the threshold.
-        dr[i] = (if (big) 7.5f + 9f * rand() else 7f + 2f * rand()) * density * (0.85f + 0.4f * be)
+        dr[i] = (if (big) 7.5f + 9f * rand() else 7f + 2f * rand()) * density * (0.85f + 0.4f * be) *
+            dropScale.coerceAtLeast(0.6f) // below ~0.6 drops would vanish under the blur threshold
         dx[i] = bx
         dy[i] = surface + dr[i] * 0.6f
         dvx[i] = (rand() * 2f - 1f) * up * 0.22f

@@ -41,6 +41,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     /** Media-session play state: true/false, or null when unknown (no notification access). */
     var playState: PlaybackStateWatcher? = null
     var captureSource: PlaybackCaptureSource? = null
+    var autoSource: AutoSource? = null
+    var soundStatus: (() -> String)? = null
     private var notPlayingSince = 0L
     private val audioManager = context.getSystemService(android.media.AudioManager::class.java)
     private var playersCheckedAt = 0L
@@ -95,6 +97,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     val salt = SaltSim(resources.displayMetrics.density)
     private var obsidian: ObsidianRenderer? = null
     val obsidianSettings = ObsidianSettings()
+    val matterSettings = MatterSettings()
+    val streaks = StreaksRenderer(resources.displayMetrics.density)
+    val shapes = ShapesRenderer(resources.displayMetrics.density)
+    val snow = SnowSettings()
 
     /** 0 = smooth, 1 = instant: how tightly the drawing follows the analysed audio. */
     var response = 0.8f
@@ -238,6 +244,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.GLASS -> drawGlass(canvas)
             VizStyle.MATTER -> drawMatter(canvas, dt)
             VizStyle.OBSIDIAN -> drawObsidian(canvas, dt)
+            VizStyle.STREAKS -> streaks.draw(canvas, width, height, dt, shown, levelNow, beatNow, sizeFraction, ::colorAt, monochrome)
+            VizStyle.SHAPES -> shapes.draw(canvas, width, height, dt, beatNow, snareNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
                 terrain.draw(canvas, width, height, dt, shown, sizeFraction, ::colorAt, monochrome, readouts)
@@ -248,6 +256,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             }
         }
         if (sparkles && style in SPARKLE_STYLES) drawSparkles(canvas, dt)
+        if (snow.enabled && style in SNOW_STYLES) drawSnow(canvas, dt)
         if (edgeGlow > 0f) drawEdgeGlow(canvas)
         lastHat = hatNow
         lastSnare = snareNow
@@ -293,6 +302,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             "media: ${playState?.let { w -> (when (w.playing) { true -> "PLAYING"; false -> "NOT PLAYING"; null -> "unknown" }) + "  [" + w.summary + "]" } ?: "no notification access"}",
             "players: ${activePlayers()}   repeated chunks ${captureSource?.repeats ?: 0}",
             "route: ${captureSource?.let { it.routeName + "  source=" + it.sourceId } ?: "n/a"}   gate: ${if (stale) "SILENT" else "live"}",
+            "auto: ${autoSource?.using ?: "-"}   sessions: ${AudioSessions.open.values.joinToString(",") { it.substringAfterLast('.') }.ifEmpty { "none" }}",
+            "eq: ${soundStatus?.invoke() ?: "off"}",
         )
         var y = 60f * density
         for (l in lines) { canvas.drawText(l, 12f * density, y, diagPaint); y += diagPaint.textSize * 1.35f }
@@ -417,6 +428,49 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             canvas.drawLine(sp.x - arm, sp.y, sp.x + arm, sp.y, sparkPaint)
             canvas.drawLine(sp.x, sp.y - arm, sp.x, sp.y + arm, sparkPaint)
             canvas.drawCircle(sp.x, sp.y, sp.size * 0.5f, sparkPaint)
+        }
+    }
+
+    // Snow: tiny particles that float off the bar peaks, swaying faster and wider in loud parts,
+    // fading as they rise.
+    private class Flake(var x0: Float, var y: Float, val y0: Float, var ph: Float, val size: Float, val f: Float)
+    private val flakes = ArrayList<Flake>()
+    private var snowAcc = 0f
+    private val flakePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawSnow(canvas: Canvas, dt: Float) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w == 0f || shown.size < 2) return
+        val sn = snow
+        val intensity = (levelNow + beatNow * 0.6f).coerceIn(0f, 1.5f)
+        val maxH = h * sizeFraction * if (style == VizStyle.MIRROR) 0.5f else 1f
+        snowAcc += dt * sn.amount * 120f * (0.15f + levelNow)
+        while (snowAcc >= 1f && flakes.size < 900) {
+            snowAcc -= 1f
+            val u = rnd.nextFloat()
+            val pos = u * (shown.size - 1)
+            val a = pos.toInt().coerceAtMost(shown.size - 2)
+            val e = shown[a] + (shown[a + 1] - shown[a]) * (pos - a)
+            if (e < 0.08f) continue                       // only from bars that are up
+            val y = h - e * maxH
+            flakes += Flake(u * w, y, y, rnd.nextFloat() * 6.28f, (0.6f + rnd.nextFloat()) * sn.sizeDp * density, 0.6f + rnd.nextFloat() * 0.8f)
+        }
+        if (snowAcc > 1f) snowAcc = 1f
+        val rise = sn.rise * 55f * density * (0.6f + intensity)
+        val sway = sn.sway * 9f * density * (0.4f + 1.8f * intensity)
+        val swaySpeed = 2.2f * (1f + 3f * intensity)
+        val fadeH = sn.fadeDp * density
+        val it = flakes.iterator()
+        while (it.hasNext()) {
+            val fl = it.next()
+            fl.y -= rise * fl.f * dt
+            fl.ph += swaySpeed * fl.f * dt
+            val a = 1f - (fl.y0 - fl.y) / fadeH
+            if (a <= 0f || fl.y < 0f) { it.remove(); continue }
+            val x = fl.x0 + sin(fl.ph) * sway * fl.f
+            flakePaint.color = lerpColor(Color.WHITE, colorAt(fl.x0 / w), 0.25f)
+            flakePaint.alpha = (a * 230).toInt()
+            canvas.drawCircle(x, fl.y, fl.size, flakePaint)
         }
     }
 
@@ -777,6 +831,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     }
     private var scroll = 0f
     private var rimNode: RenderNode? = null
+    private var gooRim = -1f
+    private var gooCore = -1f
     private var coreNode: RenderNode? = null
     private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.CLEAR }
 
@@ -797,7 +853,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         for (k in (n * 2 / 3) until n) treble += shown[k]
         treble /= (n - n * 2 / 3)
 
-        scroll = (scroll + dt * (level * 220f + beat * 120f) * density) % (w + 2 * w / MATTER_BLOBS)
+        val mb = matterSettings.blobs.coerceIn(6, 40)
+        scroll = (scroll + dt * (level * 220f + beat * 120f) * density * matterSettings.flow) % (w + 2 * w / mb)
         val hw = Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated
         if (hw) {
             drawMatterLayer(canvas, coreOnly = false, w, h, maxH, level, beat, treble)
@@ -821,7 +878,10 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val node = (if (coreOnly) coreNode else rimNode) ?: RenderNode(if (coreOnly) "core" else "rim").also {
             if (coreOnly) coreNode = it else rimNode = it
         }
-        if (node.width != width || node.height != height) {
+        val goo = matterSettings.gooeyness
+        val applied = if (coreOnly) gooCore else gooRim
+        if (node.width != width || node.height != height || applied != goo) {
+            if (coreOnly) gooCore = goo else gooRim = goo
             node.setPosition(0, 0, width, height)
             // alpha' = 20·α − 9·255 → hard edge around α≈0.45 after the blur = liquid surface
             val threshold = ColorMatrix(floatArrayOf(
@@ -833,27 +893,28 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             node.setRenderEffect(
                 RenderEffect.createChainEffect(
                     RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(threshold)),
-                    RenderEffect.createBlurEffect(14f * density, 14f * density, Shader.TileMode.DECAL),
+                    RenderEffect.createBlurEffect(14f * density * matterSettings.gooeyness, 14f * density * matterSettings.gooeyness, Shader.TileMode.DECAL),
                 )
             )
         }
         val rc = node.beginRecording()
         val scale = if (coreOnly) 0.62f else 1f
         fill.shader = LinearGradient(0f, 0f, w, 0f,
-            gradientColors(5, towardWhite = if (coreOnly) 0f else 0.6f), null, Shader.TileMode.CLAMP)
+            gradientColors(5, towardWhite = if (coreOnly) 0f else matterSettings.rim), null, Shader.TileMode.CLAMP)
         // A floor keeps the matter anchored to the bottom edge so blobs grow out of one body.
-        val floorH = (if (coreOnly) 6f else 14f) * density + level * maxH * 0.18f * scale
+        val floorH = ((if (coreOnly) 6f else 14f) * density + level * maxH * 0.18f * scale) * matterSettings.floor
         rc.drawRect(-w * 0.1f, h - floorH, w * 1.1f, h + 40f * density, fill)
         matterBlobs(w, h, maxH, beat, scale) { x, y, r, _ -> rc.drawCircle(x, y, r, fill) }
         fill.shader = null
 
         // Pores drift sideways and breathe with the treble.
         val matterTop = h - maxH * (0.25f + level * 0.75f)
-        for (p in pores) {
+        for ((pi, p) in pores.withIndex()) {
+            if (pi >= matterSettings.pores) break
             if (coreOnly != (p.size < 0.5f)) continue // split pores between the layers
             val px = ((p.x + time * p.speed) % 1f) * w
             val py = matterTop + (h - matterTop) * (0.15f + 0.8f * p.y)
-            val pr = (if (coreOnly) 4f else 7f) * density * (1f + 1.6f * treble) *
+            val pr = (if (coreOnly) 4f else 7f) * density * (1f + 1.6f * treble) * matterSettings.poreSize *
                 (0.7f + 0.3f * sin(time * 2f + p.phase))
             rc.drawCircle(px, py, pr, clearPaint)
         }
@@ -867,13 +928,14 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         emit: (Float, Float, Float, Float) -> Unit,
     ) {
         val n = shown.size
-        val slot = w / MATTER_BLOBS
-        for (i in 0 until MATTER_BLOBS + 2) {
+        val mb = matterSettings.blobs.coerceIn(6, 40)
+        val slot = w / mb
+        for (i in 0 until mb + 2) {
             var x = ((i * slot + scroll) % (w + 2 * slot)) - slot
-            x += sin(time * 0.9f + i * 1.7f) * slot * 0.35f
+            x += sin(time * 0.9f + i * 1.7f) * slot * 0.35f * matterSettings.wobble
             val t = (x / w).coerceIn(0f, 1f)
             val e = shown[(t * (n - 1)).toInt()] // energy of the band under this point of the screen
-            val r = (slot * 0.42f + e * maxH * 0.42f + beat * slot * 0.35f) * scale
+            val r = (slot * 0.42f + e * maxH * 0.42f + beat * slot * 0.35f) * scale * matterSettings.blobSize
             val y = h - r * 0.3f - e * maxH * 0.38f * scale + sin(time * 1.3f + i) * 3f * density
             emit(x, y, r, t)
         }
@@ -881,12 +943,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     companion object {
         private const val STALE_NANOS = 120_000_000L
-        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN)
+        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN, VizStyle.STREAKS, VizStyle.SHAPES)
         private val SPARKLE_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.GLASS)
+        private val SNOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)
         private const val PAUSE_GRACE_NANOS = 80_000_000L
         private const val GLASS_BARS = 20
         private const val MATTER_BLOBS = 18
-        private const val PORES = 28
+        private const val PORES = 60
 
         private fun lerpColor(a: Int, b: Int, f: Float): Int {
             val t = f.coerceIn(0f, 1f)

@@ -51,6 +51,16 @@
             </intent-filter>
         </service>
 
+        <!-- Music players announce their audio sessions here (EQ + Spotify fallback). -->
+        <receiver
+            android:name=".SessionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" />
+                <action android:name="android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION" />
+            </intent-filter>
+        </receiver>
+
         <!-- Enabled only so the app can read other apps' media sessions for album-art colours. -->
         <service
             android:name=".PulseNotificationListener"

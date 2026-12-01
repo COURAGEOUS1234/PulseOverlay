@@ -176,11 +176,11 @@ class PlaybackCaptureSource(private val projection: MediaProjection) : AudioSour
  * Legacy route: Visualizer attached to the global output mix (session 0).
  * No consent prompt, but deprecated for session 0 — some ROMs return silence or refuse to create it.
  */
-class GlobalVisualizerSource : AudioSource {
+class GlobalVisualizerSource(private val session: Int = 0) : AudioSource {
     private var visualizer: Visualizer? = null
 
     override fun start(sink: FrameSink) {
-        val v = Visualizer(0) // throws RuntimeException / UnsupportedOperationException when unavailable
+        val v = Visualizer(session) // throws RuntimeException / UnsupportedOperationException when unavailable
         try {
             v.enabled = false
             v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
@@ -219,4 +219,72 @@ class GlobalVisualizerSource : AudioSource {
         }
         visualizer = null
     }
+}
+
+
+/**
+ * Auto: playback capture first; if capture stays silent while music is playing (an app that
+ * blocks capture, e.g. some Spotify versions), switch to a Visualizer on the player's announced
+ * audio session (or the global mix). Switches back as soon as capture carries sound again.
+ */
+class AutoSource(projection: MediaProjection, private val processor: SpectrumProcessor) : AudioSource {
+    val capture = PlaybackCaptureSource(projection)
+    private var viz: GlobalVisualizerSource? = null
+    private var vizSession = -1
+    @Volatile private var lastCaptureSound = 0L
+    @Volatile var using = "capture"
+        private set
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var downstream: FrameSink? = null
+
+    private val captureSink = object : FrameSink {
+        override fun onFrame(left: FloatArray, right: FloatArray?, binHz: Float, waveform: FloatArray) {
+            var peak = 0f
+            for (k in 1 until left.size) peak = max(peak, left[k])
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (peak > CAPTURE_GATE) lastCaptureSound = now
+            if (now - lastCaptureSound < 600 || viz == null) {
+                using = "capture"
+                processor.gate = CAPTURE_GATE
+                downstream?.onFrame(left, right, binHz, waveform)
+            }
+        }
+    }
+    private val vizSink = object : FrameSink {
+        override fun onFrame(left: FloatArray, right: FloatArray?, binHz: Float, waveform: FloatArray) {
+            if (android.os.SystemClock.elapsedRealtime() - lastCaptureSound >= 600) {
+                using = if (vizSession > 0) "session ${AudioSessions.open[vizSession]?.substringAfterLast('.') ?: vizSession}" else "global mix"
+                processor.gate = 0.03f
+                downstream?.onFrame(left, right, binHz, waveform)
+            }
+        }
+    }
+    private val sessionListener: () -> Unit = { handler.post { attachViz() } }
+
+    override fun start(sink: FrameSink) {
+        downstream = sink
+        capture.start(captureSink)
+        AudioSessions.listen(sessionListener)
+        attachViz()
+    }
+
+    /** Follows the most recently announced session; falls back to the global mix. */
+    private fun attachViz() {
+        val target = AudioSessions.latest
+        if (target == vizSession && viz != null) return
+        viz?.stop(); viz = null
+        for (id in listOf(target, 0).distinct()) {
+            val v = GlobalVisualizerSource(id)
+            if (runCatching { v.start(vizSink) }.isSuccess) { viz = v; vizSession = id; return }
+        }
+        vizSession = -1
+    }
+
+    override fun stop() {
+        AudioSessions.unlisten(sessionListener)
+        viz?.stop(); viz = null
+        capture.stop()
+    }
+
+    companion object { const val CAPTURE_GATE = 0.000056f }
 }
