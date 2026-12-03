@@ -82,6 +82,14 @@
             android:turnScreenOn="true"
             android:taskAffinity="com.pulse.overlay.standby"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <activity
+            android:name=".LockScreenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.pulse.overlay.lock"
+            android:theme="@android:style/Theme.Wallpaper.NoTitleBar.Fullscreen" />
         <service
             android:name=".PulseDream"
             android:exported="true"

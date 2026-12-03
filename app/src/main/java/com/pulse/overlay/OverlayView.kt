@@ -207,6 +207,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         } else if (history.isNotEmpty()) {
             history.clear()
         }
+        // Visualisation decay: after a hit, bars fall back no faster than this (0 = natural).
+        if (fallPerSec > 0f) {
+            if (held.size != target.size) held = FloatArray(target.size)
+            val drop = fallPerSec * dt
+            for (i in target.indices) held[i] = max(target[i], held[i] - drop)
+            target = held
+        }
         if (shown.size != target.size) {
             shown = FloatArray(target.size); vel = FloatArray(target.size); springPos = FloatArray(target.size)
         }
@@ -246,6 +253,9 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         updatePalette(dt)
         updateEffects()
 
+        // Theme visibility and snow visibility are independent: each gets its own layer alpha
+        // (the overlay window itself stays at the 0.8 maximum that still lets touches through).
+        val vizLayer = if (vizAlpha < 0.995f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (vizAlpha * 255).toInt()) else -1
         when (style) {
             VizStyle.BARS -> drawBars(canvas, mirrored = false)
             VizStyle.MIRROR -> drawBars(canvas, mirrored = true)
@@ -272,8 +282,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             }
         }
         if (sparkles && style in SPARKLE_STYLES) drawSparkles(canvas, dt)
-        if (snow.enabled) drawSnow(canvas, dt)
         if (edgeGlow > 0f) drawEdgeGlow(canvas)
+        if (vizLayer >= 0) canvas.restoreToCount(vizLayer)
+        if (snow.enabled && snowAlpha > 0.005f) {
+            val sl = if (snowAlpha < 0.995f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (snowAlpha * 255).toInt()) else -1
+            drawSnow(canvas, dt)
+            if (sl >= 0) canvas.restoreToCount(sl)
+        }
         lastHat = hatNow
         lastSnare = snareNow
         if (diagnostics) drawDiagnostics(canvas, dt)
@@ -461,7 +476,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         val intensity = (levelNow + beatNow * 0.6f).coerceIn(0f, 1.5f)
         val maxH = h * sizeFraction * if (style == VizStyle.MIRROR) 0.5f else 1f
         // Liquid chrome hangs from the top, so its "peaks" are drip tips and flakes drift downward.
-        val down = style == VizStyle.CHROME
+        val down = style == VizStyle.CHROME && !chromeSettings.bottom
         snowAcc += dt * sn.amount * 120f * (0.15f + levelNow)
         while (snowAcc >= 1f && flakes.size < 900) {
             snowAcc -= 1f
@@ -572,6 +587,13 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     /** Colour at position t ∈ 0..1 across the visual. */
     /** Current palette colour at t ∈ 0..1 (used by the standby clock). */
     fun accent(t: Float): Int = colorAt(t)
+
+    /** Theme visibility (0…1) and snow visibility (0…1), applied separately. */
+    var vizAlpha = 1f
+    var snowAlpha = 1f
+    /** Max fall speed of the bands after a hit, in full heights per second (0 = natural). */
+    var fallPerSec = 0f
+    private var held = FloatArray(0)
 
     private fun colorAt(t: Float): Int {
         if (monochrome) return Color.rgb(245, 243, 236)

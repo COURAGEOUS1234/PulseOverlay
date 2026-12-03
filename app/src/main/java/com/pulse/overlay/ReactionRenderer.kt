@@ -93,7 +93,7 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
     private var shaderFailed = false
 
     private fun setup(w: Int, h: Int) {
-        val cell = max(2f, set.cellDp) * density
+        val cell = max(1.2f, set.cellDp) * density
         val nw = max(16, (w / cell).roundToInt())
         val nh = max(12, (h * set.area.coerceIn(0.1f, 1f) / cell).roundToInt())
         val k = "$nw:$nh"
@@ -140,7 +140,7 @@ class ReactionRenderer(private val density: Float, val turingLook: Boolean) {
     /** One explicit Gray–Scott step (Karl Sims' 3×3 Laplacian, dA = 1, dB = 0.5, dt = 1). */
     private fun step() {
         val w = gw; val h = gh
-        val dScale = 1f / set.density.coerceIn(0.5f, 3f)       // smaller diffusion → tighter pattern
+        val dScale = 1f / set.density.coerceIn(0.5f, 10f)       // smaller diffusion → tighter pattern
         val al = set.align.coerceIn(-1f, 1f) * 0.45f
         val wx = 0.2f * (1f + al); val wy = 0.2f * (1f - al); val wd = 0.05f
         val wc = 2f * wx + 2f * wy + 4f * wd

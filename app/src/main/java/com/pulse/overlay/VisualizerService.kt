@@ -86,14 +86,34 @@ class VisualizerService : Service() {
         prefs.listen(prefListener)
         liveProcessor = processor
         standbyHook = { on -> overlay?.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE }
-        val f = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        val f = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
+    }
+
+    private var standbyLaunchedAt = 0L
+
+    /** Screen came on while locked: show Pulse's lock screen (if enabled) so the visualiser can draw over it. */
+    private fun maybeShowLockScreen(ctx: Context) {
+        if (!prefs.b("ls_on", false)) return
+        if (SystemClock.elapsedRealtime() - standbyLaunchedAt < 3000) return   // that wake-up was our own standby
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        if (!km.isKeyguardLocked) return
+        if (prefs.b("ls_music", true) && processor.level < 0.004f) return
+        try {
+            startActivity(Intent(ctx, LockScreenActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        } catch (e: RuntimeException) { android.util.Log.w("PulseOverlay", "lock screen launch blocked", e) }
     }
 
     /** Screen went off: open the standby display if the Always-on settings say so. */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> { LockScreenActivity.instance?.finish(); return }
+                Intent.ACTION_SCREEN_ON -> { maybeShowLockScreen(ctx); return }
+                Intent.ACTION_SCREEN_OFF -> LockScreenActivity.instance?.finish()
+                else -> return
+            }
             // the user just switched standby itself off with the power button: leave the screen off
             if (SystemClock.elapsedRealtime() - standbyDismissedAt < 2500) return
             val mode = prefs.f("sb_auto", 0f).toInt()   // 0 off · 1 while music plays · 2 while charging · 3 always
@@ -101,6 +121,7 @@ class VisualizerService : Service() {
             val music = processor.level > 0.004f
             val go = when (mode) { 1 -> music; 2 -> charging; 3 -> true; else -> false }
             if (!go) return
+            standbyLaunchedAt = SystemClock.elapsedRealtime()
             try {
                 startActivity(Intent(ctx, StandbyActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
@@ -201,7 +222,8 @@ class VisualizerService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED, // (deprecated flag still honoured for overlays over a show-when-locked window)
             PixelFormat.TRANSLUCENT,
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -226,8 +248,8 @@ class VisualizerService : Service() {
         processor.balance = prefs.balance
         updateAppWatcher()
         updateSound()
-        processor.decayPerSec = 1.2f + 5f * prefs.response // smooth → tight
-        lp.alpha = prefs.opacity // ≤ 0.8 keeps touch pass-through working on Android 12+
+        processor.decayPerSec = kotlin.math.max(1.2f + 5f * prefs.response, prefs.f("decay_fall", 0f)) // smooth → tight; never slower than the chosen fall speed
+        lp.alpha = Prefs.MAX_OPACITY // ≤ 0.8 keeps touch pass-through; visibility is applied per layer in the view
         if (updateWindow && view.isAttachedToWindow) windowManager.updateViewLayout(view, lp)
         updateBackdrop()
         updateArtWatcher()

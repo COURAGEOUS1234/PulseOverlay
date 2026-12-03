@@ -188,12 +188,13 @@ class MainActivity : Activity() {
         preview.terrain.detail = prefs.terrainDetail
         preview.terrain.hud = prefs.terrainHud
         preview.applyThemeKnobs(prefs)
+        preview.vizAlpha = prefs.opacity / Prefs.MAX_OPACITY; preview.snowAlpha = prefs.f("snow_vis", 1f); preview.fallPerSec = prefs.f("decay_fall", 0f)
         preview.glow = prefs.glow
         preview.edgeGlow = prefs.edgeGlow
         preview.sparkles = prefs.sparkles
         preview.bottomFade = prefs.bottomFade
         previewProcessor.balance = prefs.balance
-        previewProcessor.decayPerSec = 1.2f + 5f * prefs.response
+        previewProcessor.decayPerSec = kotlin.math.max(1.2f + 5f * prefs.response, prefs.f("decay_fall", 0f))
         preview.salt.apply {
             grainPx = prefs.grainPx
             targetCount = (prefs.grainCount / 3).coerceAtLeast(SaltSim.MIN_GRAINS)
@@ -307,6 +308,7 @@ class MainActivity : Activity() {
             addView(slider(0f, 1.2f, prefs.glow) { prefs.glow = it })
             addView(label("Size"))
             addView(slider(0.1f, 0.7f, prefs.size) { prefs.size = it })
+            fSlider(this, "Visualisation decay: how fast bars fall after a hit (0 = natural)", "decay_fall", 0f, 10f, 0f)
             addView(check("Stereo layout (bass centre, left/right channels to each side)", prefs.stereo) { prefs.stereo = it })
             addView(check("Hi-hat sparkles", prefs.sparkles) { prefs.sparkles = it })
             addView(check("Soft bottom edge", prefs.bottomFade) { prefs.bottomFade = it })
@@ -482,6 +484,14 @@ class MainActivity : Activity() {
         chromeCard = card("Liquid chrome") {
             val d = ChromeSettings()
             addView(check("Pink & orange film (the theme's own colours)", prefs.b("ch_own", true)) { prefs.setB("ch_own", it) })
+            addView(check("Along the bottom (drips rise) — off = hangs from the top", prefs.b("ch_bottom", true)) { prefs.setB("ch_bottom", it) })
+            fSlider(this, "Shimmer (fine moving ripples)", "ch_shim", 0f, 2f, d.shimmer)
+            fSlider(this, "Shimmer size (fine glitter … slow swells)", "ch_shimsz", 0.3f, 4f, d.shimmerScale)
+            fSlider(this, "Shimmer speed", "ch_shimsp", 0f, 3f, d.shimmerSpeed)
+            fSlider(this, "Highlight sharpness", "ch_sharp", 0.3f, 3f, d.sharpness)
+            fSlider(this, "Reflection detail (extra window strips)", "ch_detail", 0f, 2f, d.detail)
+            fSlider(this, "Light direction (degrees)", "ch_light", -180f, 180f, d.lightDeg)
+            fSlider(this, "Glass roundness / thickness", "ch_round", 0.4f, 2f, d.roundness)
             fSlider(this, "Number of drips", "ch_drips", 4f, 30f, 12f)
             fSlider(this, "Drip thickness", "ch_width", 0.5f, 2f, d.dripWidth)
             fSlider(this, "How far drips run with their band", "ch_reach", 0.2f, 2.5f, d.reach)
@@ -519,6 +529,7 @@ class MainActivity : Activity() {
         root.addView(contourCard)
         snowCard = card("Snow off the peaks") {
             addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
+            fSlider(this, "Snow visibility (independent of the theme's)", "snow_vis", 0f, 1f, 1f)
             fSlider(this, "Amount", "snow_amt", 0f, 4f, 1f)
             fSlider(this, "Flake size", "snow_size", 0.5f, 4f, 1.3f)
             fSlider(this, "Rise speed", "snow_rise", 0.2f, 3f, 1f)
@@ -621,6 +632,13 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Open Settings → Display → Screen saver and pick Pulse standby", Toast.LENGTH_LONG).show()
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        })
+        tab.addView(card("Lock screen") {
+            addView(label("Android hides overlays while the phone is locked. With this on, waking a locked phone " +
+                "opens Pulse's own lock screen: your wallpaper, the clock below, and the visualiser on top. " +
+                "Swipe up or double-tap to bring up your PIN / fingerprint."))
+            addView(check("Show Pulse on the lock screen", prefs.b("ls_on", false)) { prefs.setB("ls_on", it) })
+            addView(check("Only while music is playing", prefs.b("ls_music", true)) { prefs.setB("ls_music", it) })
         })
         tab.addView(card("Standby visualiser") {
             addView(label("Theme"))
@@ -824,8 +842,8 @@ class MainActivity : Activity() {
     private fun reactionCard(title: String, k: String, d: ReactionSettings, ownLabel: String) = card(title) {
         addView(check(ownLabel, prefs.b("${k}_own", d.ownColours)) { prefs.setB("${k}_own", it) })
         addView(check("Swap pattern and ground colours", prefs.b("${k}_inv", d.invert)) { prefs.setB("${k}_inv", it) })
-        fSlider(this, "Pattern scale (fine … chunky)", "${k}_cell", 1.8f, 8f, d.cellDp)
-        fSlider(this, "Pattern density (sparse … packed)", "${k}_dens", 0.5f, 3f, d.density)
+        fSlider(this, "Pattern scale (ultra fine … chunky; finer = heavier)", "${k}_cell", 1.2f, 8f, d.cellDp)
+        fSlider(this, "Pattern density (sparse … ultra packed)", "${k}_dens", 0.5f, 10f, d.density)
         fSlider(this, "Character (dots … worms … maze)", "${k}_char", 0f, 1f, d.character)
         fSlider(this, "Line direction (vertical … free … horizontal)", "${k}_align", -1f, 1f, d.align)
         fSlider(this, "Line warp (bend & ripple with the music)", "${k}_warp", 0f, 2f, d.warp)

@@ -2,6 +2,9 @@ package com.pulse.overlay
 
 /** Applies every visual setting to a visualiser view (shared by the overlay, standby screen and screensaver). */
 fun OverlayView.configureFrom(prefs: Prefs) {
+    vizAlpha = prefs.opacity / Prefs.MAX_OPACITY
+    snowAlpha = prefs.f("snow_vis", 1f)
+    fallPerSec = prefs.f("decay_fall", 0f)
         style = prefs.style
         sizeFraction = prefs.size
         monochrome = prefs.colorMode == ColorMode.WHITE

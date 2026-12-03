@@ -32,6 +32,14 @@ class ChromeSettings {
     var edgeDark = 1f         // dark refraction edge
     var shadow = 0.6f         // soft shadow cast on the screen behind
     var ownColours = true     // off = the film takes the album / colour-mode colours
+    var bottom = true         // curtain along the bottom (drips rise) · off = hangs from the top
+    var shimmer = 0.6f        // fine moving ripples on the surface that make the light shimmer
+    var shimmerScale = 1f     // ripple size (small = fine glitter, large = slow swells)
+    var shimmerSpeed = 1f     // how fast the ripples travel (only while music plays)
+    var sharpness = 1f        // highlight sharpness (higher = smaller, crisper glints)
+    var detail = 1f           // extra window strips in the reflections (richer shimmer)
+    var lightDeg = 0f         // rotates the studio lighting
+    var roundness = 1f        // how round / thick the glass looks
 }
 
 /**
@@ -124,9 +132,17 @@ class ChromeRenderer(private val density: Float) {
         // ---- field (white discs; the node extends past the screen so the blur sees no edge)
         val blur = 10f * d * (0.8f + 0.2f * visc)
         val m = (blur * 3f).toInt()
-        node.setPosition(-m, -m, w + m, regionH.toInt() + m)
-        val rc = node.beginRecording()
-        rc.translate(m.toFloat(), m.toFloat())
+        val rc: android.graphics.RecordingCanvas
+        if (s.bottom) {
+            // same liquid, mirrored to rise from the bottom; the shader still works in screen space
+            node.setPosition(-m, h - regionH.toInt() - m, w + m, h + m)
+            rc = node.beginRecording()
+            rc.translate(m.toFloat(), m.toFloat() + regionH.toInt()); rc.scale(1f, -1f)
+        } else {
+            node.setPosition(-m, -m, w + m, regionH.toInt() + m)
+            rc = node.beginRecording()
+            rc.translate(m.toFloat(), m.toFloat())
+        }
         rc.drawRect(-m - 10f, -m - 10f, wf + m + 10f, base, white)
         val nb = 14
         for (i in 0..nb) {
@@ -157,8 +173,16 @@ class ChromeRenderer(private val density: Float) {
         node.endRecording()
 
         // ---- shading
-        shader.setFloatUniform("tap", max(2f, 2.5f * d))
-        shader.setFloatUniform("domeH", blur * 2.6f)
+        shader.setFloatUniform("tap", max(1f, 1.15f * d))        // finer normals → higher-resolution shimmer
+        shader.setFloatUniform("domeH", blur * 2.6f * s.roundness)
+        shader.setFloatUniform("flip", if (s.bottom) -1f else 1f)
+        shader.setFloatUniform("shimmer", s.shimmer)
+        shader.setFloatUniform("shimFreq", 0.16f / (d * s.shimmerScale.coerceIn(0.2f, 4f)))
+        shader.setFloatUniform("shimT", time * s.shimmerSpeed * 2.2f)
+        shader.setFloatUniform("sharp", s.sharpness)
+        shader.setFloatUniform("detail", s.detail)
+        val lr = Math.toRadians(s.lightDeg.toDouble())
+        shader.setFloatUniform("lrot", kotlin.math.cos(lr).toFloat(), kotlin.math.sin(lr).toFloat())
         shader.setFloatUniform("clarity", s.clarity)
         shader.setFloatUniform("refl", s.reflections)
         shader.setFloatUniform("spec", s.highlights)
@@ -203,6 +227,13 @@ uniform float edgeDark;
 uniform float mode;
 uniform float time;
 uniform float roll;
+uniform float flip;
+uniform float shimmer;
+uniform float shimFreq;
+uniform float shimT;
+uniform float sharp;
+uniform float detail;
+uniform float2 lrot;
 layout(color) uniform half4 c0;
 layout(color) uniform half4 c1;
 layout(color) uniform half4 c2;
@@ -225,7 +256,8 @@ float3 hue(float h) {
 
 // Photo studio seen in the chrome: bright overhead softbox, two vertical window strips,
 // a mid-grey horizon and a dark floor.
-float3 env(float3 R) {
+float3 env(float3 Rin) {
+    float3 R = float3(lrot.x * Rin.x - lrot.y * Rin.y, lrot.y * Rin.x + lrot.x * Rin.y, Rin.z);
     float up = -R.y;
     float ax = abs(R.x);
     float3 c = mix(float3(0.10), float3(0.62), smoothstep(-0.6, 0.3, up));
@@ -236,7 +268,10 @@ float3 env(float3 R) {
     float gap = (1.0 - smoothstep(0.07, 0.14, abs(ax - 0.5))) * (1.0 - smoothstep(0.3, 0.7, abs(R.y)));
     float edge = smoothstep(0.82, 0.97, ax);
     c *= (1.0 - 0.8 * gap) * (1.0 - 0.75 * edge);
-    return c + float3(box) * 1.5 + float3(strip) * (R.x < 0.0 ? 2.2 : 1.5);
+    // finer secondary window strips: more, crisper reflections when detail is raised
+    float fine = (1.0 - smoothstep(0.012, 0.03, abs(ax - 0.35))) + (1.0 - smoothstep(0.01, 0.025, abs(ax - 0.88)))
+               + 0.7 * (1.0 - smoothstep(0.01, 0.022, abs(R.y + 0.42)));
+    return c + float3(box) * 1.5 + float3(strip) * (R.x < 0.0 ? 2.2 : 1.5) + float3(fine) * detail * 1.1;
 }
 
 float3 film(float t) {
@@ -276,6 +311,12 @@ half4 main(float2 xy) {
     float bl = Hh(xy + float2(-s, s));  float bc = Hh(xy + float2(0.0, s));  float br = Hh(xy + float2(s, s));
     float gx = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) / (8.0 * s) * domeH;
     float gy = ((bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) / (8.0 * s) * domeH;
+    // fine travelling ripples on the surface → shimmering highlights (stronger where the glass is thick)
+    float th = Hh(xy);
+    float2 q = xy * shimFreq;
+    float2 rp = float2(sin(q.x * 1.3 + q.y * 0.7 + shimT) + 0.6 * sin(q.x * 2.9 - q.y * 1.9 - shimT * 1.4) + 0.35 * sin(q.y * 5.1 + q.x * 0.6 + shimT * 2.1),
+                       cos(q.y * 1.5 - q.x * 0.6 + shimT * 0.9) + 0.6 * cos(q.y * 3.1 + q.x * 1.7 + shimT * 1.2) + 0.35 * cos(q.x * 4.7 - q.y * 0.9 - shimT * 1.8));
+    gx += rp.x * shimmer * 0.055 * th; gy += rp.y * shimmer * 0.055 * th;
     float3 n = normalize(float3(-gx, -gy, 1.0));
     float rim = 1.0 - n.z;                                   // 0 flat top … 1 at the silhouette
     float3 R = float3(0.0, 0.0, -1.0) + 2.0 * n.z * n;
@@ -293,7 +334,7 @@ half4 main(float2 xy) {
     col += E * lip * 0.7;
 
     // thin-film iridescence on the down-facing edges (where the liquid thins out)
-    float down = smoothstep(-0.1, 0.6, n.y);
+    float down = smoothstep(-0.1, 0.6, n.y * flip);
     float patch = smoothstep(0.35, 0.85, 0.5 + 0.5 * sin(xy.x * 0.0105 + 1.3) * sin(xy.y * 0.006 + xy.x * 0.003 + 0.4));
     float fw = irid * smoothstep(0.5, 0.9, rim) * down * patch;
     float3 fc = film(fract(rim * 1.3 + xy.x * 0.0009 + iridShift));
@@ -304,8 +345,8 @@ half4 main(float2 xy) {
     // two sharp studio speculars
     float3 L1 = normalize(float3(-0.35, -0.8, 0.55));
     float3 L2 = normalize(float3(0.75, -0.2, 0.6));
-    float sp = pow(max(dot(n, normalize(L1 + float3(0, 0, 1))), 0.0), 140.0) * 2.4
-             + pow(max(dot(n, normalize(L2 + float3(0, 0, 1))), 0.0), 90.0) * 1.2;
+    float sp = pow(max(dot(n, normalize(L1 + float3(0, 0, 1))), 0.0), 140.0 * sharp) * 2.4
+             + pow(max(dot(n, normalize(L2 + float3(0, 0, 1))), 0.0), 90.0 * sharp) * 1.2;
     col += float3(sp * spec);
 
     float a = mix(clarity, 1.0, clamp(max(fres * 1.15, band * edgeDark), 0.0, 1.0));

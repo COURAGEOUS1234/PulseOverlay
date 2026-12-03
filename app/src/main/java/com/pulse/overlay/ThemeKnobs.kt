@@ -37,6 +37,9 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         gravity = p.f("ch_grav", d.gravity); clarity = p.f("ch_clar", d.clarity); reflections = p.f("ch_refl", d.reflections)
         highlights = p.f("ch_spec", d.highlights); iridescence = p.f("ch_irid", d.iridescence); iridShift = p.f("ch_ishift", d.iridShift)
         roll = p.f("ch_roll", d.roll); edgeDark = p.f("ch_edge", d.edgeDark); shadow = p.f("ch_shadow", d.shadow); ownColours = p.b("ch_own", d.ownColours)
+        bottom = p.b("ch_bottom", d.bottom); shimmer = p.f("ch_shim", d.shimmer); shimmerScale = p.f("ch_shimsz", d.shimmerScale)
+        shimmerSpeed = p.f("ch_shimsp", d.shimmerSpeed); sharpness = p.f("ch_sharp", d.sharpness); detail = p.f("ch_detail", d.detail)
+        lightDeg = p.f("ch_light", d.lightDeg); roundness = p.f("ch_round", d.roundness)
     }
     crowd.set.apply {
         val d = CrowdSettings()
