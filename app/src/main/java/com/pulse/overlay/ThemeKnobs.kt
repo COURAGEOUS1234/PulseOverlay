@@ -67,9 +67,12 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
     streaks.set.apply {
         count = p.f("st_count2", 60f).toInt(); thicknessDp = p.f("st_thick2", 0.8f); separation = p.f("st_sep", 1.6f)
         sepCurve = p.f("st_curve", 1f); peakFrac = p.f("st_peak", 0.35f); amplitude = p.f("st_amp", 1f)
-        response = p.f("st_resp", 0.7f); flow = p.f("st_flow", 1f); threshold = p.f("st_thr2", 0.2f)
-        baseLines = p.f("st_base2", 0.18f); highlights = p.f("st_hl", 1f); lift = p.f("st_lift", 0.15f)
+        response = p.f("st_fall", 0.35f); flow = p.f("st_flow", 1f); threshold = p.f("st_thr3", 0.45f)
+        baseLines = p.f("st_base2", 0.18f); highlights = p.f("st_hl2", 1f); lift = p.f("st_lift", 0.15f)
         reflection = p.f("st_refl", 0.5f); skew = p.f("st_skew", 0.5f)
+        endTaper = p.f("st_taper", 0.12f); autoLevel = p.f("st_auto", 0.7f); kick = p.f("st_kick", 0.4f)
+        weave = p.f("st_weave", 0.3f); peakGlow = p.f("st_pglow", 0.8f); lightLength = p.f("st_llen", 0.12f)
+        lightShare = p.f("st_lshare", 0.35f)
     }
     shapes.set.apply {
         density = p.f("sh_density", 1f); sizeDp = p.f("sh_size2", 40f); strokeDp = p.f("sh_stroke", 6f)
