@@ -103,6 +103,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     val turing = ReactionRenderer(resources.displayMetrics.density, turingLook = true)
     val labyrinth = ReactionRenderer(resources.displayMetrics.density, turingLook = false)
     val doodle = DoodleRenderer(resources.displayMetrics.density)
+    val tiki = TikiRenderer(resources.displayMetrics.density)
     val crowd = CrowdRenderer(resources.displayMetrics.density)
     val chromeSettings = ChromeSettings()
     val contourSettings = ContourSettings()
@@ -271,6 +272,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.DOODLE -> doodle.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.CHROME -> drawChrome(canvas, dt)
             VizStyle.CONTOUR -> drawContour(canvas, dt)
+            VizStyle.TIKI -> tiki.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.CROWD -> crowd.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
@@ -1040,7 +1042,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
     companion object {
         private const val STALE_NANOS = 120_000_000L
-        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN, VizStyle.SHAPES) // Streaks draws its own peak glow
+        private val GLOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.SALT, VizStyle.MATTER, VizStyle.TERRAIN, VizStyle.STREAKS, VizStyle.SHAPES)
         private val SPARKLE_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.WAVE, VizStyle.RING, VizStyle.GLASS)
         private val SNOW_STYLES = setOf(VizStyle.BARS, VizStyle.MIRROR, VizStyle.GLASS, VizStyle.STREAKS)
         private const val PAUSE_GRACE_NANOS = 80_000_000L

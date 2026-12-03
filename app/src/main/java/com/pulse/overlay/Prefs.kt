@@ -27,6 +27,7 @@ enum class VizStyle(val label: String) {
     LABYRINTH("Labyrinth"),
     CHROME("Liquid chrome (Android 13+)"),
     CONTOUR("Contour lines (Android 13+)"),
+    TIKI("Tiki modern"),
 }
 
 enum class EdgeTrigger(val label: String) { KICK("Kick"), SNARE("Snare"), HATS("Hi-hats"), ALL("All drums"), LEVEL("Loudness") }

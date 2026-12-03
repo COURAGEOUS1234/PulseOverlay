@@ -14,6 +14,17 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
     }
     reaction(turing.set, "tu", ReactionSettings.turing())
     reaction(labyrinth.set, "lb", ReactionSettings.labyrinth())
+    tiki.set.apply {
+        val d = TikiSettings()
+        ownColours = p.b("tk_own", d.ownColours); totems = p.f("tk_n", d.totems); heightFrac = p.f("tk_h", d.heightFrac)
+        stack = p.f("tk_stack", d.stack); rise = p.f("tk_rise", d.rise); peek = p.f("tk_peek", d.peek)
+        panel = p.f("tk_panel", d.panel); grain = p.f("tk_grain", d.grain); slabs = p.f("tk_slabs", d.slabs)
+        slabReach = p.f("tk_reach", d.slabReach); rods = p.f("tk_rods", d.rods); sing = p.f("tk_sing", d.sing)
+        blink = p.f("tk_blink", d.blink); meters = p.f("tk_meter", d.meters); sunPulse = p.f("tk_sun", d.sunPulse)
+        spin = p.f("tk_spin", d.spin); swim = p.f("tk_swim", d.swim); checkers = p.f("tk_check", d.checkers)
+        bob = p.f("tk_bob", d.bob); tilt = p.f("tk_tilt", d.tilt); arrows = p.b("tk_arrow", d.arrows)
+        seed = p.f("tk_seed", 7f).toInt()
+    }
     doodle.set.apply {
         val d = DoodleSettings()
         sizeDp = p.f("dm_size", d.sizeDp); crowding = p.f("dm_crowd", d.crowding); rows = p.f("dm_rows", 2f).toInt()
@@ -67,12 +78,9 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
     streaks.set.apply {
         count = p.f("st_count2", 60f).toInt(); thicknessDp = p.f("st_thick2", 0.8f); separation = p.f("st_sep", 1.6f)
         sepCurve = p.f("st_curve", 1f); peakFrac = p.f("st_peak", 0.35f); amplitude = p.f("st_amp", 1f)
-        response = p.f("st_fall", 0.35f); flow = p.f("st_flow", 1f); threshold = p.f("st_thr3", 0.45f)
-        baseLines = p.f("st_base2", 0.18f); highlights = p.f("st_hl2", 1f); lift = p.f("st_lift", 0.15f)
+        response = p.f("st_resp", 0.7f); flow = p.f("st_flow", 1f); threshold = p.f("st_thr2", 0.2f)
+        baseLines = p.f("st_base2", 0.18f); highlights = p.f("st_hl", 1f); lift = p.f("st_lift", 0.15f)
         reflection = p.f("st_refl", 0.5f); skew = p.f("st_skew", 0.5f)
-        endTaper = p.f("st_taper", 0.12f); autoLevel = p.f("st_auto", 0.7f); kick = p.f("st_kick", 0.4f)
-        weave = p.f("st_weave", 0.3f); peakGlow = p.f("st_pglow", 0.8f); lightLength = p.f("st_llen", 0.12f)
-        lightShare = p.f("st_lshare", 0.35f)
     }
     shapes.set.apply {
         density = p.f("sh_density", 1f); sizeDp = p.f("sh_size2", 40f); strokeDp = p.f("sh_stroke", 6f)

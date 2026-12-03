@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private lateinit var turingCard: View
     private lateinit var labyrinthCard: View
     private lateinit var doodleCard: View
+    private lateinit var tikiCard: View
     private lateinit var crowdCard: View
     private lateinit var chromeCard: View
     private lateinit var contourCard: View
@@ -217,6 +218,7 @@ class MainActivity : Activity() {
         turingCard.visibility = if (prefs.style == VizStyle.TURING) View.VISIBLE else View.GONE
         labyrinthCard.visibility = if (prefs.style == VizStyle.LABYRINTH) View.VISIBLE else View.GONE
         doodleCard.visibility = if (prefs.style == VizStyle.DOODLE) View.VISIBLE else View.GONE
+        tikiCard.visibility = if (prefs.style == VizStyle.TIKI) View.VISIBLE else View.GONE
         crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
         chromeCard.visibility = if (prefs.style == VizStyle.CHROME) View.VISIBLE else View.GONE
         contourCard.visibility = if (prefs.style == VizStyle.CONTOUR) View.VISIBLE else View.GONE
@@ -406,18 +408,11 @@ class MainActivity : Activity() {
             fSlider(this, "Separation gradient: even ← → concentrated at the back", "st_curve", 0.3f, 3f, 1f)
             fSlider(this, "Peak strand height", "st_peak", 0.05f, 0.9f, 0.35f)
             fSlider(this, "Height response to the sound", "st_amp", 0.2f, 2.5f, 1f)
-            fSlider(this, "Fall after a peak: slow ← → fast", "st_fall", 0f, 1f, 0.35f)
-            fSlider(this, "Auto level (quiet songs reach full height)", "st_auto", 0f, 1f, 0.7f)
-            fSlider(this, "Kick bounce", "st_kick", 0f, 1.5f, 0.4f)
-            fSlider(this, "Idle weave (0 = follows the music only)", "st_weave", 0f, 1f, 0.3f)
-            fSlider(this, "Ends easing to zero", "st_taper", 0.02f, 0.4f, 0.12f)
-            fSlider(this, "Glow starts at (share of height)", "st_thr3", 0f, 0.9f, 0.45f)
+            fSlider(this, "Responsiveness", "st_resp", 0f, 1f, 0.7f)
+            fSlider(this, "Flow / pulse speed", "st_flow", 0f, 3f, 1f)
+            fSlider(this, "Glow threshold", "st_thr2", 0f, 0.9f, 0.2f)
             fSlider(this, "Glow when quiet", "st_base2", 0f, 1f, 0.18f)
-            fSlider(this, "Peak glow", "st_pglow", 0f, 2f, 0.8f)
-            fSlider(this, "Running lights brightness", "st_hl2", 0f, 2f, 1f)
-            fSlider(this, "Running light length", "st_llen", 0.03f, 0.4f, 0.12f)
-            fSlider(this, "Strands with running lights", "st_lshare", 0f, 1f, 0.35f)
-            fSlider(this, "Flow / running light speed", "st_flow", 0f, 3f, 1f)
+            fSlider(this, "Running highlights", "st_hl", 0f, 2f, 1f)
             fSlider(this, "Lift off the bottom", "st_lift", 0f, 0.6f, 0.15f)
             fSlider(this, "Floor reflection", "st_refl", 0f, 1f, 0.5f)
             fSlider(this, "Depth skew (3D ribbon)", "st_skew", 0f, 2f, 0.5f)
@@ -465,6 +460,33 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
         }
         root.addView(doodleCard)
+        tikiCard = card("Tiki modern") {
+            val d = TikiSettings()
+            addView(check("Own colours (teak, jade, cream). Off = follow the colour mode, e.g. album art", prefs.b("tk_own", d.ownColours)) { prefs.setB("tk_own", it) })
+            fSlider(this, "Number of totems", "tk_n", 2f, 8f, d.totems)
+            fSlider(this, "Motifs per totem", "tk_stack", 3f, 7f, d.stack)
+            fSlider(this, "Totem height (share of screen)", "tk_h", 0.2f, 0.95f, d.heightFrac)
+            fSlider(this, "How far totems climb with their band", "tk_rise", 0f, 2f, d.rise)
+            fSlider(this, "Peek as soon as there's sound", "tk_peek", 0f, 1f, d.peek)
+            fSlider(this, "Cream wood panel behind totems", "tk_panel", 0f, 1f, d.panel)
+            fSlider(this, "Wood grain", "tk_grain", 0f, 2f, d.grain)
+            fSlider(this, "Colour slabs spilling out (amount)", "tk_slabs", 0f, 3f, d.slabs)
+            fSlider(this, "Slabs stretch with the bass", "tk_reach", 0f, 2f, d.slabReach)
+            fSlider(this, "Dot-on-stick rods", "tk_rods", 0f, 3f, d.rods)
+            fSlider(this, "Mask mouths sing along", "tk_sing", 0f, 2f, d.sing)
+            fSlider(this, "Mask eyes blink on hi-hats", "tk_blink", 0f, 1f, d.blink)
+            fSlider(this, "Crescent columns light up with the band", "tk_meter", 0f, 2f, d.meters)
+            fSlider(this, "Suns swell on kicks", "tk_sun", 0f, 2f, d.sunPulse)
+            fSlider(this, "Suns turn, diamonds flip", "tk_spin", 0f, 2f, d.spin)
+            fSlider(this, "Fish swim and wag", "tk_swim", 0f, 2f, d.swim)
+            fSlider(this, "Checkers shuffle on hi-hats", "tk_check", 0f, 1f, d.checkers)
+            fSlider(this, "Birds bob, totems bump on kicks", "tk_bob", 0f, 2f, d.bob)
+            fSlider(this, "Hand-cut wobble", "tk_tilt", 0f, 2f, d.tilt)
+            addView(check("Arrow on top", prefs.b("tk_arrow", d.arrows)) { prefs.setB("tk_arrow", it) })
+            addView(pill("New arrangement", primary = false) { prefs.setF("tk_seed", prefs.f("tk_seed", 7f) + 1f) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        }
+        root.addView(tikiCard)
         crowdCard = card("Ink crowd") {
             val d = CrowdSettings()
             fSlider(this, "Face size (front row)", "cr_size", 28f, 140f, d.sizeDp)
