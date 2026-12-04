@@ -34,6 +34,15 @@ fun OverlayView.applyThemeKnobs(p: Prefs) {
         backShade = p.f("dm_back", d.backShade); ownColours = p.b("dm_own", d.ownColours); seed = p.f("dm_seed", 5f).toInt()
         bassBoost = p.f("dm_bboost", d.bassBoost); bassZone = p.f("dm_bzone", d.bassZone); mean = p.f("dm_mean", d.mean)
     }
+    melodySettings.apply {
+        val d = MelodySettings()
+        trail = p.f("ml_trail", d.trail); glide = p.f("ml_glide", d.glide); snap = p.b("ml_snap", d.snap); autoRange = p.b("ml_auto", d.autoRange)
+        thicknessDp = p.f("ml_thick", d.thicknessDp); glow = p.f("ml_glow", d.glow); colourMode = p.f("ml_col", 0f).toInt()
+        showBass = p.b("ml_bass", d.showBass); showNames = p.b("ml_names", d.showNames); showChroma = p.b("ml_chroma", d.showChroma)
+        guides = p.b("ml_guides", d.guides); sensitivity = p.f("ml_sens", d.sensitivity); range = p.f("ml_range", 0f).toInt()
+        area = p.f("ml_area", d.area); layer = p.b("ml_layer", d.layer); layerPos = p.f("ml_lpos", 0f).toInt()
+        layerHeight = p.f("ml_lh", d.layerHeight); layerOpacity = p.f("ml_lop", d.layerOpacity); tint = p.f("ml_tint", d.tint)
+    }
     contourSettings.apply {
         val d = ContourSettings()
         lines = p.f("ct_lines", d.lines); lineWeight = p.f("ct_lw", d.lineWeight); scale = p.f("ct_scale", d.scale); warp = p.f("ct_warp", d.warp)

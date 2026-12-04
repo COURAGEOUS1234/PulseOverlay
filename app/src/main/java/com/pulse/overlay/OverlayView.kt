@@ -256,6 +256,7 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
 
         // Theme visibility and snow visibility are independent: each gets its own layer alpha
         // (the overlay window itself stays at the 0.8 maximum that still lets touches through).
+        syncMelody()
         val vizLayer = if (vizAlpha < 0.995f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (vizAlpha * 255).toInt()) else -1
         when (style) {
             VizStyle.BARS -> drawBars(canvas, mirrored = false)
@@ -273,6 +274,8 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
             VizStyle.CHROME -> drawChrome(canvas, dt)
             VizStyle.CONTOUR -> drawContour(canvas, dt)
             VizStyle.TIKI -> tiki.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
+            VizStyle.MELODY -> melody.draw(canvas, 0f, height * (1f - melodySettings.area.coerceIn(0.1f, 1f)), width.toFloat(), height.toFloat(),
+                dt, processor.melody, levelNow, ::colorAt, monochrome)
             VizStyle.CROWD -> crowd.draw(canvas, width, height, dt, shown, levelNow, beatNow, hatNow, ::colorAt, monochrome)
             VizStyle.TERRAIN -> {
                 updateReadouts()
@@ -286,6 +289,14 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
         if (sparkles && style in SPARKLE_STYLES) drawSparkles(canvas, dt)
         if (edgeGlow > 0f) drawEdgeGlow(canvas)
         if (vizLayer >= 0) canvas.restoreToCount(vizLayer)
+        // melody layer over any theme, with its own opacity
+        if (melodySettings.layer && style != VizStyle.MELODY) {
+            val hh = height * melodySettings.layerHeight.coerceIn(0.1f, 1f)
+            val top = when (melodySettings.layerPos) { 2 -> height * 0.06f; 1 -> (height - hh) / 2f; else -> height - hh }
+            val ml = canvas.saveLayerAlpha(0f, top, width.toFloat(), top + hh, (melodySettings.layerOpacity * vizAlpha.coerceAtLeast(0.2f) * 255).toInt().coerceIn(0, 255))
+            melody.draw(canvas, 0f, top, width.toFloat(), top + hh, dt, processor.melody, levelNow, ::colorAt, monochrome)
+            canvas.restoreToCount(ml)
+        }
         if (snow.enabled && snowAlpha > 0.005f) {
             val sl = if (snowAlpha < 0.995f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (snowAlpha * 255).toInt()) else -1
             drawSnow(canvas, dt)
@@ -590,6 +601,30 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     /** Current palette colour at t ∈ 0..1 (used by the standby clock). */
     fun accent(t: Float): Int = colorAt(t)
 
+    val melodySettings = MelodySettings()
+    private val melody = MelodyRenderer(resources.displayMetrics.density)
+    private var tintColour = Color.WHITE
+    private var tintAmt = 0f
+
+    /** Turns melody analysis on only when something uses it; follows the current note for theme tinting. */
+    private fun syncMelody() {
+        val m = melodySettings
+        melody.set = m
+        processor.melodyEnabled = style == VizStyle.MELODY || m.layer || m.tint > 0f
+        processor.melody.sensitivity = m.sensitivity
+        when (m.range) {
+            1 -> { processor.melody.leadLowHz = 220f; processor.melody.leadHighHz = 2200f }
+            2 -> { processor.melody.leadLowHz = 65f; processor.melody.leadHighHz = 520f }
+            else -> { processor.melody.leadLowHz = 110f; processor.melody.leadHighHz = 1100f }
+        }
+        val note = processor.melody.snapshot.noteClass
+        if (m.tint > 0f && note >= 0 && !monochrome) {
+            val target = Color.HSVToColor(floatArrayOf(note * 30f, 0.75f, 1f))
+            tintColour = lerpColor(tintColour, target, 0.08f)      // ease between notes
+            tintAmt += (m.tint - tintAmt) * 0.1f
+        } else tintAmt *= 0.92f
+    }
+
     /** Theme visibility (0…1) and snow visibility (0…1), applied separately. */
     var vizAlpha = 1f
     var snowAlpha = 1f
@@ -598,6 +633,11 @@ class OverlayView(context: Context, private val processor: SpectrumProcessor) : 
     private var held = FloatArray(0)
 
     private fun colorAt(t: Float): Int {
+        val c = baseColorAt(t)
+        return if (tintAmt > 0.01f) lerpColor(c, tintColour, tintAmt) else c
+    }
+
+    private fun baseColorAt(t: Float): Int {
         if (monochrome) return Color.rgb(245, 243, 236)
         if (palActive) {
             val now = sample(pal, t)

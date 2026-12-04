@@ -55,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var crowdCard: View
     private lateinit var chromeCard: View
     private lateinit var contourCard: View
+    private lateinit var melodyCard: View
+    private lateinit var melodyLayerCard: View
     private lateinit var shapesCard: View
     private lateinit var snowCard: View
     private lateinit var eqView: EqCurveView
@@ -222,6 +224,8 @@ class MainActivity : Activity() {
         crowdCard.visibility = if (prefs.style == VizStyle.CROWD) View.VISIBLE else View.GONE
         chromeCard.visibility = if (prefs.style == VizStyle.CHROME) View.VISIBLE else View.GONE
         contourCard.visibility = if (prefs.style == VizStyle.CONTOUR) View.VISIBLE else View.GONE
+        melodyCard.visibility = if (prefs.style == VizStyle.MELODY) View.VISIBLE else View.GONE
+        melodyLayerCard.visibility = if (prefs.style == VizStyle.MELODY) View.GONE else View.VISIBLE
         snowCard.visibility = View.VISIBLE
         barCountLabel.text = "Number of bars: ${prefs.barCount}"
     }
@@ -556,6 +560,38 @@ class MainActivity : Activity() {
             fSlider(this, "Detail (finer = heavier on the phone)", "ct_cell", 2f, 6f, d.cellDp)
         }
         root.addView(contourCard)
+        melodyCard = card("Melody line") {
+            val d = MelodySettings()
+            addView(label("Follows the melody in the full mix: a lead line (clear in vocal-led music), a bass line, and a 12-note strip that keeps working in dense music where no single line stands out."))
+            addView(label("Which part of the music to follow"))
+            addView(choiceRow("ml_range", 0, listOf("Vocals & lead", "High lead / synths", "Low (baritone, guitar)")))
+            fSlider(this, "Sensitivity (only clear notes … uncertain ones too)", "ml_sens", 0f, 1f, d.sensitivity)
+            fSlider(this, "Glide (jump between notes … slow glide)", "ml_glide", 0f, 1f, d.glide)
+            addView(check("Snap to exact notes", prefs.b("ml_snap", false)) { prefs.setB("ml_snap", it) })
+            fSlider(this, "Trail length (seconds)", "ml_trail", 1f, 12f, d.trail)
+            addView(check("Fit height to the melody's range (off = fixed C3…C6)", prefs.b("ml_auto", true)) { prefs.setB("ml_auto", it) })
+            fSlider(this, "Line thickness", "ml_thick", 1f, 10f, d.thicknessDp)
+            fSlider(this, "Glow", "ml_glow", 0f, 2f, d.glow)
+            addView(label("Colours"))
+            addView(choiceRow("ml_col", 0, listOf("Each note its own colour", "Palette / album art", "White")))
+            addView(check("Bass line", prefs.b("ml_bass", true)) { prefs.setB("ml_bass", it) })
+            addView(check("Note names", prefs.b("ml_names", true)) { prefs.setB("ml_names", it) })
+            addView(check("12-note strip", prefs.b("ml_chroma", true)) { prefs.setB("ml_chroma", it) })
+            addView(check("Stave guide lines", prefs.b("ml_guides", true)) { prefs.setB("ml_guides", it) })
+            fSlider(this, "Area (share of screen height)", "ml_area", 0.1f, 1f, d.area)
+        }
+        root.addView(melodyCard)
+        melodyLayerCard = card("Melody over any theme") {
+            val d = MelodySettings()
+            addView(check("Show the melody line over the current theme", prefs.b("ml_layer", false)) { prefs.setB("ml_layer", it) })
+            addView(label("Position"))
+            addView(choiceRow("ml_lpos", 0, listOf("Bottom", "Middle", "Top")))
+            fSlider(this, "Layer height", "ml_lh", 0.1f, 0.8f, d.layerHeight)
+            fSlider(this, "Layer opacity", "ml_lop", 0.1f, 1f, d.layerOpacity)
+            fSlider(this, "Theme colours follow the melody (0 = off)", "ml_tint", 0f, 1f, d.tint)
+            addView(label("The line's look (thickness, colours, names…) comes from the Melody line settings, shown when that theme is selected."))
+        }
+        root.addView(melodyLayerCard)
         snowCard = card("Snow off the peaks") {
             addView(check("Snow particles", prefs.b("snow_on", true)) { prefs.setB("snow_on", it) })
             fSlider(this, "Snow visibility (independent of the theme's)", "snow_vis", 0f, 1f, 1f)

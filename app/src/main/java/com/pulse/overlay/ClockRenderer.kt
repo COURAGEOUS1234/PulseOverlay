@@ -39,6 +39,7 @@ enum class ClockLook(val label: String) {
             VizStyle.CROWD -> INK
             VizStyle.CONTOUR -> HUD
             VizStyle.TIKI -> DOODLE
+            VizStyle.MELODY -> NEON
         }
     }
 }
