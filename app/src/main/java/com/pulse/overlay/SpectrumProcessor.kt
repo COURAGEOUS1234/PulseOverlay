@@ -58,11 +58,11 @@ class SpectrumProcessor(private val bandCount: Int = 64) : FrameSink {
     @Volatile var diagFrames = 0L
 
     @Volatile var lastFrameNanos = 0L
+        private set
 
     /** Melody / bass line / note-class follower (see MelodyTracker). */
     val melody = MelodyTracker()
     @Volatile var melodyEnabled = false
-        private set
 
     private val smoothL = FloatArray(bandCount)
     private val smoothR = FloatArray(bandCount)
